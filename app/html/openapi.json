@@ -622,9 +622,9 @@
               "name":     { "type": "string", "example": "system.armed" },
               "op": {
                 "type": "string",
-                "enum": ["eq", "ne", "gt", "gte", "lt", "lte"],
+                "enum": ["eq", "ne", "contains", "not_contains", "gt", "gte", "lt", "lte"],
                 "default": "eq",
-                "description": "String comparison (lt/gt order alphabetically, so \"10\" < \"9\")"
+                "description": "contains / not_contains ignore case; the others compare as numbers when both sides are numeric, otherwise as text"
               },
               "value":    { "type": "string", "example": "true" }
             }
