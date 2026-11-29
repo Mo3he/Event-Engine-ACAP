@@ -205,11 +205,11 @@ jobs:
             echo "main has moved on to $head; its own run refreshes the draft"
             exit 0
           fi
-          # Title and notes come from the version's RELEASE_NOTES.md section.
-          heading=$(grep -m1 "^## $tag\b" RELEASE_NOTES.md || true)
+          # Title and notes come from the version's CHANGELOG.md section.
+          heading=$(grep -m1 "^## $tag\b" CHANGELOG.md || true)
           title=${heading#\#\# }
           title=${title:-$tag}
-          awk -v h="$heading" '$0 == h {on=1; next} on && /^## v/ {exit} on' RELEASE_NOTES.md > /tmp/notes.md
+          awk -v h="$heading" '$0 == h {on=1; next} on && /^## v/ {exit} on' CHANGELOG.md > /tmp/notes.md
           [ -s /tmp/notes.md ] || echo "Draft built from ${GITHUB_SHA}." > /tmp/notes.md
           ls -l releases
           if gh release view "$tag" >/dev/null 2>&1; then
