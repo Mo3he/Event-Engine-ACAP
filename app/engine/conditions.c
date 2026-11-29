@@ -548,7 +548,7 @@ static int pp_filter_usable(const char* key) {
  * an unfiltered subscription on a busy device (air quality, analytics) never
  * goes quiet. This runs on the main loop, so it must stay short. */
 static cJSON* pp_query(pp_post_fn post, void* ctx, const char* label,
-                       const char* event_key, int filtered) {
+                       const char* event_key, int filtered, int* no_answer) {
     char filter[512] = "";
     if (filtered)
         snprintf(filter, sizeof(filter),
@@ -567,7 +567,7 @@ static cJSON* pp_query(pp_post_fn post, void* ctx, const char* label,
         "</tev:CreatePullPointSubscription></soap:Body></soap:Envelope>", filter);
 
     char* resp = post(ctx, create_soap);
-    if (!resp) return NULL;
+    if (!resp) { *no_answer = 1; return NULL; }
 
     char* sid_tag = strstr(resp, "SubscriptionId");
     if (!sid_tag || strstr(resp, "Fault")) { free(resp); return NULL; }
@@ -635,13 +635,18 @@ static cJSON* pp_query(pp_post_fn post, void* ctx, const char* label,
 }
 
 /* Filtered first; unfiltered when the device rejects the filter or it matches
- * nothing (a key that is a substring rather than a topic path). */
-static cJSON* pp_query_any(pp_post_fn post, void* ctx, const char* label, const char* event_key) {
+ * nothing (a key that is a substring rather than a topic path). A remote
+ * device that did not answer at all is not asked again: each request can
+ * block the main loop for the full timeout. (Locally, a rejected filter also
+ * comes back as no answer, so the local device is always asked again.) */
+static cJSON* pp_query_any(pp_post_fn post, void* ctx, const char* label,
+                           const char* event_key, int remote) {
     cJSON* r = NULL;
+    int no_answer = 0;
     if (pp_filter_usable(event_key))
-        r = pp_query(post, ctx, label, event_key, 1);
-    if (!r)
-        r = pp_query(post, ctx, label, event_key, 0);
+        r = pp_query(post, ctx, label, event_key, 1, &no_answer);
+    if (!r && !(remote && no_answer))
+        r = pp_query(post, ctx, label, event_key, 0, &no_answer);
     return r;
 }
 
@@ -660,12 +665,12 @@ static char* pp_local_post(void* ctx, const char* soap) {
 static cJSON* cond_remote_pullpoint(const char* host, const char* user,
                                      const char* pass, const char* event_key) {
     struct pp_remote r = { host, user, pass };
-    return pp_query_any(pp_remote_post, &r, host, event_key);
+    return pp_query_any(pp_remote_post, &r, host, event_key, 1);
 }
 
 /* Local PullPoint over loopback (the ACAP framework supplies credentials). */
 static cJSON* cond_local_pullpoint(const char* event_key) {
-    return pp_query_any(pp_local_post, NULL, "local device", event_key);
+    return pp_query_any(pp_local_post, NULL, "local device", event_key, 0);
 }
 
 static int cond_http_check(cJSON* cfg) {
