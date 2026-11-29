@@ -2705,11 +2705,6 @@ function actionFields(a, rowIdx) {
         <input type="number" data-k="loop_count" min="0" value="${loopCount}" onchange="rerenderAction(this)">
         <div class="form-hint">0 = loop until trigger clears</div>
       </div>
-      <div class="form-group" style="flex:0 0 120px;">
-        <label>Channel</label>
-        <input type="number" data-k="channel" min="1" value="${escHtml(a.channel || '')}" placeholder="default">
-        <div class="form-hint">Leave empty for default</div>
-      </div>
     </div>
     ${isLooping ? `
     <div class="form-row"><div class="form-group">
