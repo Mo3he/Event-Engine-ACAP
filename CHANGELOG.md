@@ -1,4 +1,4 @@
-# Release Notes
+# Changelog
 
 ## v1.10.7 - Faster event checks and clearer action errors
 
