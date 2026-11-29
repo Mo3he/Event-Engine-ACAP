@@ -733,6 +733,19 @@ ways to deliver them:
   `{{trigger.KEY}}`. `lpImage` is the plate crop as a base64 JPEG, so
   `{{trigger_json}}` includes the image. **Attach camera snapshot** adds a
   separate full-frame JPEG as `{{trigger.snapshot_base64}}`.
+- **`listName` vs. `listMode`:** `listName` is the list the plate matched and
+  is the right field for matching a list. In current ALPV versions it is empty
+  on `carState` = `lost` events (an ALPV bug, to be fixed in an upcoming
+  version); `listMode`, `listDescription` and `action` keep their values.
+  `listMode` is not a property of the list: it comes from the **Barrier mode**
+  settings in ALPV's **Access control**, which say for each list whether the
+  barrier opens for its plates (`allow`) or not (`block`). `none` means the
+  plate is on no list. So `listMode` = `block` means "on a list whose barrier
+  mode is block", which is only the Block list if Access control is set up
+  that way. Templates 8.4 and 8.5 match `listMode` = `block` as a workaround
+  until `listName` is fixed; check ALPV's Access control before using them, or
+  change the condition to `listName` = your list's name (8.4 and 8.5a don't
+  need `lost` events to match).
 - **Testing without traffic:** ALPV can generate a test vehicle with
   `GET /local/fflprapp/api.cgi?api=events_generate&profile=1&plate=TEST123`
   (the **Test** button on ALPV's push page). It raises the normal
@@ -830,9 +843,10 @@ Object columns stay empty.
 **How it works:**
 
 - A **Device Event** trigger fires on every `ALPV.AllPlates` event
-- A **Trigger Data** condition passes only when `listMode` = `block`, whatever
-  the list is called. `listMode` stays `block` for the whole visit, while
-  `listName` is empty on `lost` events
+- A **Trigger Data** condition passes only when `listMode` = `block`: the plate
+  is on a list whose barrier mode in ALPV's Access control is *block* (see
+  **`listName` vs. `listMode`** above). To match one list by name, change it
+  to `listName` = the list's name
 - A second **Trigger Data** condition, `carID` ≠ `{{var.alpv_last_blocked_car}}`,
   and a **Set Variable** action that stores the `carID` give one alarm per
   vehicle, raised at its first block-list match. ALPV sends `new`, `reliable`,
@@ -885,7 +899,9 @@ watches, rather than on the camera running ALPV.
 
 - **8.5a (show):** a **Device Event** trigger on `ALPV.AllPlates` and three
   **Trigger Data** conditions: `listMode` = `block`, `carState` ≠ `lost` and
-  `carID` ≠ `{{var.alpv_alert_car}}`. The actions:
+  `carID` ≠ `{{var.alpv_alert_car}}`. As in 8.4, `listMode` = `block` follows
+  ALPV's Access control barrier mode; use `listName` to match one list by
+  name. The actions:
   - **Set Variable** stores the `carID`;
   - **Overlay Image** shows the alert image;
   - **Overlay Text** shows the plate, 110 px white on red with a black
