@@ -199,6 +199,12 @@ jobs:
             echo "$tag is already published; nothing to do"
             exit 0
           fi
+          # A slower run of an older push must not replace a newer draft.
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "main has moved on to $head; its own run refreshes the draft"
+            exit 0
+          fi
           # Title and notes come from the version's RELEASE_NOTES.md section.
           heading=$(grep -m1 "^## $tag\b" RELEASE_NOTES.md || true)
           title=${heading#\#\# }
