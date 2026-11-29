@@ -1,5 +1,39 @@
 # Release Notes
 
+## v1.10.7 - Faster event checks and clearer action errors
+
+### Upgrading to 1.10.7
+
+Two changes may affect existing rules:
+
+- **Variable Compare** now compares numbers as numbers when both sides are
+  numeric, so `10` is greater than `9`. Before, it compared them as text.
+- **Wiper** actions without a wiper id now use id `0`, the wiper, as in the
+  Axis documentation. Before, the default was `1`, speed dry.
+
+### Fixes in 1.10.7
+
+- **Device Event State:** the condition asks the camera only for the event
+  it needs. On busy cameras (air quality, analytics) one check took about
+  22 s and froze the app; it now takes about a second. A remote camera that
+  does not answer costs one 30 s timeout per check instead of two.
+- **Action errors are reported:** ACAP Control, AXIS Object Analytics and
+  actions missing a required setting now show an error in the rule's log
+  instead of reporting success.
+- **ACAP Control:** starting an app that is already running no longer
+  restarts it.
+- **InfluxDB Write:** substituted values are escaped for line protocol, so
+  spaces, commas and quotes no longer break the write. The version must be
+  `v1` or `v2`.
+- **Digest:** edits to a digest's delivery settings apply to the next
+  delivery, and the **Test** button no longer crashes the app.
+- **Audio Clip:** the undocumented `channel` parameter is no longer sent, and
+  the Channel field is removed from the editor.
+- **Day/Night:** accepts `latitude` and `longitude` as setting names.
+- **API documentation:** `openapi.json` is valid OpenAPI 3.0 and now describes
+  the actions and conditions it was missing.
+- Removed the unused `webhook_token_required` setting.
+
 ## v1.10.6 - Reliability and correctness fixes
 
 - **AXIS OS 11.11 startup:** fixed the `undefined symbol:
