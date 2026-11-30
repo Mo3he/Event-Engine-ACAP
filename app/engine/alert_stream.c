@@ -19,7 +19,7 @@
 
 #define MAX_STREAM_CLIENTS 8
 #define BOUNDARY "----AxisEventBoundary"
-#define ALERT_STREAM_PORT 8888
+#define ALERT_STREAM_PORT 2217
 
 /*-----------------------------------------------------
  * Per-client state
