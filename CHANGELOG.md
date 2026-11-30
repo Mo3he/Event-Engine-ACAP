@@ -37,6 +37,12 @@ Two changes may affect existing rules:
   port 8888, MediaMTX's HLS port, to 2217. It is only reached through the
   camera's web server (`/local/acap_event_engine/alertStream`), so nothing
   changes for clients.
+- **I/O Input no longer replays a bouncing input:** each port change used to
+  run its rule in turn, and actions such as Privacy Mask take about 300 ms,
+  so a rising rule and a falling rule kept toggling for seconds after the
+  input had settled. Changes that arrive while rules are still running now
+  collapse to the latest state, and a rule fires only when the state
+  actually changes.
 
 ## v1.10.6 - Reliability and correctness fixes
 
