@@ -10,7 +10,7 @@ extern "C" {
 /*
  * Alert Stream: real-time HTTP multipart/mixed event stream at
  * /local/acap_event_engine/alertStream. Apache (Digest Auth) reverse-proxies
- * it to a TCP server on 127.0.0.1:8888; each client gets its own thread and
+ * it to a TCP server on 127.0.0.1:2217; each client gets its own thread and
  * each event is one JSON part. A slow client only gets the newest pending event.
  */
 

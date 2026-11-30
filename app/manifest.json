@@ -37,7 +37,7 @@
         {"name": "certs",        "access": "admin", "type": "fastCgi"}
       ],
       "reverseProxy": [
-        {"apiPath": "alertStream", "target": "http://localhost:8888", "access": "admin"}
+        {"apiPath": "alertStream", "target": "http://localhost:2217", "access": "admin"}
       ]
     }
   },

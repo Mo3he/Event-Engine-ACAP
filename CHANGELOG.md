@@ -33,6 +33,10 @@ Two changes may affect existing rules:
 - **API documentation:** `openapi.json` is valid OpenAPI 3.0 and now describes
   the actions and conditions it was missing.
 - Removed the unused `webhook_token_required` setting.
+- **Runs next to MediaMTX:** the internal alert-stream server moved from
+  port 8888, MediaMTX's HLS port, to 2217. It is only reached through the
+  camera's web server (`/local/acap_event_engine/alertStream`), so nothing
+  changes for clients.
 
 ## v1.10.6 - Reliability and correctness fixes
 

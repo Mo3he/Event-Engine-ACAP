@@ -559,7 +559,7 @@ curl -u admin:pass -X POST \
 Event Engine does not open its own network ports. Its web UI and API are served
 through the camera's own web server and are **reverse-proxied through the camera's
 authentication** (Digest Auth, admin credentials). The internal alert-stream
-server binds to `localhost:8888` only. The optional MQTT client is outbound and
+server binds to `localhost:2217` only. The optional MQTT client is outbound and
 supports TLS and a SOCKS5 proxy. HTTP Webhook triggers require a secret token plus
 admin-level camera credentials.
 
@@ -589,7 +589,7 @@ app/
 │   ├── mqtt_client.c       # MQTT 3.1.1 client over POSIX sockets (TLS + SOCKS5)
 │   ├── variables.c         # Named variables and counters (persistent)
 │   ├── event_log.c         # In-memory ring-buffer event log (500 entries)
-│   └── alert_stream.c      # Real-time multipart HTTP event stream (TCP on localhost:8888)
+│   └── alert_stream.c      # Real-time multipart HTTP event stream (TCP on localhost:2217)
 ├── html/
 │   ├── index.html          # Web UI shell
 │   ├── api.js              # API client layer
