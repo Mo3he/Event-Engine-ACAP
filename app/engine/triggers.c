@@ -101,7 +101,8 @@ typedef struct {
     int    io_edge;       /* 0=rising, 1=falling, 2=both, 3=supervised fault (cut/short) */
     int    io_hold_secs;  /* must hold in triggered state for N secs; 0=fire immediately */
     time_t io_since;      /* when edge first matched; 0=not pending */
-    int    io_last_state; /* last known state: 1=active, 0=inactive, -1=unknown */
+    int    io_last_state; /* last evaluated state: 1=active, 0=inactive, -1=unknown */
+    int    io_pending;    /* a port event waits for io_flush() */
 
     /* counter_threshold */
     char   counter_name[64];
@@ -178,6 +179,7 @@ static Subscription   subs[MAX_SUBS];
 static int            sub_count = 0;
 static unsigned       modbus_serial_next = 0;
 static Trigger_Fire_Fn fire_fn  = NULL;
+static guint          io_flush_source = 0;
 
 /*-----------------------------------------------------
  * Scheduler callback bridge
@@ -302,6 +304,10 @@ int Triggers_Init(Trigger_Fire_Fn fn) {
 }
 
 void Triggers_Cleanup(void) {
+    if (io_flush_source) {
+        g_source_remove(io_flush_source);
+        io_flush_source = 0;
+    }
     for (int i = 0; i < sub_count; i++) {
         if (subs[i].acap_subscription_id > 0)
             ACAP_EVENTS_Unsubscribe(subs[i].acap_subscription_id);
@@ -691,6 +697,52 @@ static void cache_event(Subscription* s, cJSON* event) {
     }
 }
 
+static void fire_from_cache(Subscription* s, const char* type) {
+    cJSON* tdata = cJSON_CreateObject();
+    cJSON_AddStringToObject(tdata, "type", type);
+    cJSON* ci;
+    cJSON_ArrayForEach(ci, s->cached_data) {
+        if (ci->string && !cJSON_GetObjectItem(tdata, ci->string))
+            cJSON_AddItemToObject(tdata, ci->string, cJSON_Duplicate(ci, 1));
+    }
+    fire_fn(s->rule_id, s->trigger_index, tdata);
+    cJSON_Delete(tdata);
+}
+
+/* Evaluates the latest state of each I/O input trigger. Port events are only
+ * cached on arrival; this runs at idle priority, after every queued event is
+ * dispatched. Actions are slow (a privacy mask takes ~300 ms), so a bouncing
+ * input queues edges faster than rules run. Replaying each one made a
+ * rising/falling rule pair toggle for seconds after the input had settled;
+ * now only the settled state counts, and only when it changed. */
+static gboolean io_flush(gpointer user_data) {
+    (void)user_data;
+    io_flush_source = 0;
+    for (int i = 0; i < sub_count; i++) {
+        Subscription* s = &subs[i];
+        if (!s->io_pending) continue;
+        s->io_pending = 0;
+
+        cJSON* st = s->cached_data ? cJSON_GetObjectItem(s->cached_data, "state") : NULL;
+        if (!cJSON_IsBool(st)) continue;
+        int active = cJSON_IsTrue(st) ? 1 : 0;
+        if (active == s->io_last_state) continue;
+        s->io_last_state = active;
+
+        if ((s->io_edge == 0 && !active) || (s->io_edge == 1 && active)) {
+            s->io_since = 0; /* cancel any pending hold */
+            continue;
+        }
+        if (s->io_hold_secs > 0) {
+            /* Start hold timer — actual fire happens in Triggers_Tick */
+            if (!s->io_since) s->io_since = time(NULL);
+            continue;
+        }
+        fire_from_cache(s, "io_input");
+    }
+    return G_SOURCE_REMOVE;
+}
+
 void Triggers_On_VAPIX_Event(cJSON* event, unsigned int subscription) {
     if (!event || !fire_fn) return;
 
@@ -722,6 +774,13 @@ void Triggers_On_VAPIX_Event(cJSON* event, unsigned int subscription) {
         }
 
         cache_event(s, event);
+
+        if (s->type == TRIG_IO_INPUT && s->io_edge != 3) {
+            s->io_pending = 1;
+            if (!io_flush_source)
+                io_flush_source = g_idle_add(io_flush, NULL);
+            continue;
+        }
 
         /* AOA scenario: require active=true, apply optional object-class filter */
         if (s->type == TRIG_AOA_SCENARIO) {
@@ -769,31 +828,15 @@ void Triggers_On_VAPIX_Event(cJSON* event, unsigned int subscription) {
             if (!svstr || strstr(svstr, s->string_value) == NULL) continue;
         }
 
-        /* IO edge filter + hold duration */
+        /* Supervised fault state (cut/short); port states are handled in io_flush() */
         if (s->type == TRIG_IO_INPUT) {
-            if (s->io_edge == 3) {
-                /* Supervised fault state (cut/short) — compare string "state" field.
-                 * Note: requires supervision pre-configured via axis-cgi/supervisedio.cgi */
-                cJSON* state_j = cJSON_GetObjectItem(event, "state");
-                const char* state_str = cJSON_GetStringValue(state_j);
-                if (!state_str || strcmp(state_str, s->string_value) != 0) {
-                    Actions_Stop_Active_Siren(s->rule_id);
-                    s->io_since = 0;
-                    continue;
-                }
-                /* Fault state matches — fall through to fire */
-            } else {
-                cJSON* st = cJSON_GetObjectItem(event, "state");
-                int active = st ? (cJSON_IsTrue(st) ? 1 : 0) : -1;
-
-                int edge_matches = 1;
-                if (s->io_edge == 0 && active == 0) edge_matches = 0; /* rising  = want active   */
-                if (s->io_edge == 1 && active == 1) edge_matches = 0; /* falling = want inactive */
-
-                if (!edge_matches) {
-                    s->io_since = 0; /* cancel any pending hold */
-                    continue;
-                }
+            /* Note: requires supervision pre-configured via axis-cgi/supervisedio.cgi */
+            cJSON* state_j = cJSON_GetObjectItem(event, "state");
+            const char* state_str = cJSON_GetStringValue(state_j);
+            if (!state_str || strcmp(state_str, s->string_value) != 0) {
+                Actions_Stop_Active_Siren(s->rule_id);
+                s->io_since = 0;
+                continue;
             }
 
             if (s->io_hold_secs > 0) {
