@@ -18,6 +18,12 @@
   same port now always act on the same state.
 - **Privacy Mask: All masks:** choose *All masks* (`"mask_id": "*"`) to switch
   every mask in one request instead of one rule action per mask.
+- **Stopping during startup:** AXIS OS restarts the app right after an
+  install. A stop that arrived while the app was still starting was missed,
+  so the app ran on until it was killed 90 s later. It now stops as soon as
+  it has started.
+- **MQTT:** a settings change saved while the client was connecting no longer
+  drops the new session a moment later for a second, needless reconnect.
 
 ## v1.10.7 - Faster event checks and clearer action errors
 
