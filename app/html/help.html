@@ -548,6 +548,7 @@ Content-Type: application/json
         <tr><td><strong>Port</strong></td><td>The I/O port number to monitor.</td></tr>
         <tr><td><strong>Edge</strong></td><td><em>Rising</em> (low→high), <em>Falling</em> (high→low), or <em>Both</em>.</td></tr>
         <tr><td><strong>Hold duration</strong></td><td>Require the state to persist for N seconds before firing.</td></tr>
+        <tr><td><strong>Debounce</strong></td><td>Milliseconds the input must be steady before a change counts (default 300, 0 = off). A switch or wire contact bounces on and off when it moves; debounce makes it fire once, after it settles.</td></tr>
       </table>
 
       <h3 id="trig-counter">Counter Threshold</h3>
@@ -914,10 +915,10 @@ Content-Type: application/json
       </table>
 
       <h3 id="act-privacy">Privacy Mask</h3>
-      <p>Enable or disable a named privacy mask.</p>
+      <p>Enable or disable a named privacy mask, or all masks.</p>
       <table>
         <tr><th>Option</th><th>Description</th></tr>
-        <tr><td><strong>Mask name</strong></td><td>Name of the privacy mask to control (loaded from the camera).</td></tr>
+        <tr><td><strong>Mask name</strong></td><td>Name of the privacy mask to control (loaded from the camera). <em>All masks</em> switches every mask in one request, so they change together.</td></tr>
         <tr><td><strong>Action</strong></td><td><em>Enable</em> or <em>Disable</em>.</td></tr>
         <tr><td><strong>Channel</strong></td><td>Video channel to apply the mask change to.</td></tr>
       </table>

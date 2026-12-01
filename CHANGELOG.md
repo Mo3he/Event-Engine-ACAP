@@ -1,5 +1,24 @@
 # Changelog
 
+## v1.10.8 - I/O Input debounce and all-mask privacy control
+
+### Upgrading to 1.10.8
+
+- **I/O Input** rules now react about 300 ms after the input changes instead
+  of at once, because of the new debounce. Set **Debounce (ms)** to `0` on a
+  rule to get the old behavior.
+
+### Changes in 1.10.8
+
+- **I/O Input debounce:** a switch or wire contact bounces on and off for a
+  moment when it moves, and each bounce ran the rule, so a privacy mask
+  flashed. The input must now be steady for **Debounce (ms)**, 300 ms by
+  default, before a change counts. The port is then read back directly,
+  because events can lag behind the input. A rising and a falling rule on the
+  same port now always act on the same state.
+- **Privacy Mask: All masks:** choose *All masks* (`"mask_id": "*"`) to switch
+  every mask in one request instead of one rule action per mask.
+
 ## v1.10.7 - Faster event checks and clearer action errors
 
 ### Upgrading to 1.10.7

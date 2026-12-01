@@ -344,7 +344,8 @@ Fires on a digital I/O input port state change.
   "type": "io_input",
   "port": 1,
   "edge": "rising",
-  "hold_secs": 0
+  "hold_secs": 0,
+  "debounce_ms": 300
 }
 ```
 
@@ -353,6 +354,7 @@ Fires on a digital I/O input port state change.
 | `port` | integer | — | I/O port number (1-based) |
 | `edge` | `"rising"` \| `"falling"` \| `"both"` \| `"cut"` \| `"short"` | `"rising"` | Which edge(s) to fire on. `cut` = open-circuit/wire-cut fault; `short` = short-circuit fault (supervised inputs only) |
 | `hold_secs` | integer | `0` | Port must remain in triggered state this many seconds before firing |
+| `debounce_ms` | integer | `300` | Input must be steady this many milliseconds before its state counts, so a bouncing contact fires once (0–10000, `0` = off). Not used for `cut`/`short` |
 
 ### 6. `counter_threshold` — Counter Threshold
 
@@ -1140,7 +1142,7 @@ A non-2xx response counts as a failure. For an upload every N seconds, use a
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `mask_id` | string | — | Privacy mask ID or name |
+| `mask_id` | string | — | Privacy mask name, or `"*"` for all masks (one `privacymask.cgi` request; `channel` is ignored) |
 | `enabled` | boolean | `true` | Enable or disable the mask |
 | `channel` | integer | `1` | Video channel |
 

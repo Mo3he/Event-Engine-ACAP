@@ -471,6 +471,11 @@ function triggerFields(t, rowIdx) {
         <input type="number" data-k="hold_secs" min="0" value="${escHtml(t.hold_secs || 0)}">
         <div class="form-hint">Fire only if state holds for this many seconds (0 = immediate)</div>
       </div>
+      <div class="form-group" style="flex:0 0 140px;">
+        <label>Debounce (ms)</label>
+        <input type="number" data-k="debounce_ms" min="0" max="10000" value="${escHtml(t.debounce_ms ?? 300)}">
+        <div class="form-hint">Ignore contact bounce: input must be steady this long (0 = off)</div>
+      </div>
     </div>`;
   if (type === 'counter_threshold') return `
     <div class="form-row">
@@ -3427,9 +3432,10 @@ function actionFields(a, rowIdx) {
     } else if (privacyMasks === null) {
       maskControl = `<input type="text" data-k="mask_id" value="${escHtml(a.mask_id || '')}" placeholder="Loading masks…" disabled>`;
     } else if (!privacyMasks.length) {
-      maskControl = `<input type="text" data-k="mask_id" value="${escHtml(a.mask_id || '')}" placeholder="e.g. Mask 1">`;
+      maskControl = `<input type="text" data-k="mask_id" value="${escHtml(a.mask_id || '')}" placeholder="e.g. Mask 1, or * for all">`;
     } else {
       let opts = `<option value="">— select mask —</option>`;
+      opts += `<option value="*" ${a.mask_id === '*' ? 'selected' : ''}>All masks</option>`;
       for (const m of privacyMasks) {
         const sel = a.mask_id === m.name ? 'selected' : '';
         opts += `<option value="${escHtml(m.name)}" ${sel}>${escHtml(m.name)}</option>`;
@@ -3964,6 +3970,8 @@ function normalizeTrigger(t) {
       out.edge = t.edge || 'rising';
       const hold = parseInt(t.hold_secs) || 0;
       if (hold > 0) out.hold_secs = hold;
+      const deb = parseInt(t.debounce_ms);
+      out.debounce_ms = Number.isNaN(deb) ? 300 : Math.min(Math.max(deb, 0), 10000);
     }
   } else if (t.type === 'http_webhook') {
     out.token = t.token || '';
