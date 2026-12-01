@@ -292,7 +292,7 @@
   </nav>
   <header class="hero">
     <div class="kicker"><span class="k">Event Engine &middot; ACAP</span><span class="pill">Stable</span><span class="pill">Easy setup</span><span class="pill ver" id="heroVer">v1.10.7 &middot; Updated 30 Nov 2026</span></div>
-    <h1>Make your <span class="dev" id="heroWord">device</span> <span>react on its own</span></h1>
+    <h1>Make your <span class="dev" id="heroWord">camera</span> <span>react on its own</span></h1>
     <p>An If-This-Then-That rule engine that runs on the device. Pick what starts a rule, add conditions, then chain actions: record, move the device, sound a siren, show a message, alert Teams or Slack, or talk to building and industrial systems. No server needed.</p>
       <p class="devices">Works on Axis cameras, door stations, intercoms, speakers, radars and encoders.</p>
     <div class="hero-stats"><div><strong>16</strong><span>triggers</span></div><div><strong>9</strong><span>conditions</span></div><div><strong>39</strong><span>actions</span></div><div><strong>43</strong><span>ready-made templates</span></div></div>
@@ -553,7 +553,7 @@
 
       var word = document.getElementById('heroWord');
       if (word && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        var words = ["device", "door station", "intercom", "speaker", "radar", "encoder"], w = 0, h1 = word.closest('h1'), longest = words.reduce(function (a, b) { return b.length > a.length ? b : a; });
+        var words = ["camera", "door station", "intercom", "speaker", "radar", "encoder", "device"], w = 0, h1 = word.closest('h1'), longest = words.reduce(function (a, b) { return b.length > a.length ? b : a; });
         // Fix line breaks for the longest word so shorter words never pull text between lines.
         function lockLines(h, word, longest) {
           var old = h.querySelectorAll('br.lb'), i;
