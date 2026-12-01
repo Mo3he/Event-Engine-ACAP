@@ -3,16 +3,16 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Event Engine for Axis Cameras</title>
-  <meta name="description" content="A rule engine that runs on Axis cameras: 16 triggers, 9 conditions and 39 actions for alerts, recording, PTZ, sirens, speakers, MQTT, Modbus and Sparkplug, with no server needed.">
-  <link rel="canonical" href="https://mo3he.github.io/Event-Engine-ACAP/">
+  <title>Event Engine for Axis Devices</title>
+  <meta name="description" content="A rule engine that runs on Axis devices: 16 triggers, 9 conditions and 39 actions for alerts, recording, PTZ, sirens, speakers, MQTT, Modbus and Sparkplug, with no server needed.">
+  <link rel="canonical" href="https://axis.mohome.net/Event-Engine-ACAP/">
   <meta property="og:type" content="website">
-  <meta property="og:url" content="https://mo3he.github.io/Event-Engine-ACAP/">
-  <meta property="og:title" content="Event Engine for Axis Cameras">
-  <meta property="og:description" content="A rule engine that runs on Axis cameras: 16 triggers, 9 conditions and 39 actions for alerts, recording, PTZ, sirens, speakers, MQTT, Modbus and Sparkplug, with no server needed.">
+  <meta property="og:url" content="https://axis.mohome.net/Event-Engine-ACAP/">
+  <meta property="og:title" content="Event Engine for Axis Devices">
+  <meta property="og:description" content="A rule engine that runs on Axis devices: 16 triggers, 9 conditions and 39 actions for alerts, recording, PTZ, sirens, speakers, MQTT, Modbus and Sparkplug, with no server needed.">
   <meta name="twitter:card" content="summary">
-  <meta name="twitter:title" content="Event Engine for Axis Cameras">
-  <meta name="twitter:description" content="A rule engine that runs on Axis cameras: 16 triggers, 9 conditions and 39 actions for alerts, recording, PTZ, sirens, speakers, MQTT, Modbus and Sparkplug, with no server needed.">
+  <meta name="twitter:title" content="Event Engine for Axis Devices">
+  <meta name="twitter:description" content="A rule engine that runs on Axis devices: 16 triggers, 9 conditions and 39 actions for alerts, recording, PTZ, sirens, speakers, MQTT, Modbus and Sparkplug, with no server needed.">
   <style>
     :root {
       --bg: #0f1117;
@@ -149,6 +149,8 @@
     .url { flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem; color: var(--muted); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 0.25rem 0.6rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .sample { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--amber); background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.3); border-radius: 6px; padding: 0.15rem 0.5rem; white-space: nowrap; }
     .browser iframe { display: block; width: 100%; border: 0; background: #fff; }
+    .browser.bare { border: 0; border-radius: 0; background: none; box-shadow: none; overflow: visible; }
+    .browser.bare iframe { background: transparent; }
     .preview-foot { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; color: var(--muted); font-size: 0.85rem; margin-top: 0.9rem; }
     /* Features */
     .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1.25rem; }
@@ -212,38 +214,96 @@
       .dots { display: none; }
     }
     @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } }
+    /* ---- hub style ---- */
+    :root { --bg:#0d121a; --surface:#161e2a; --surface-2:#1d2735; --border:#2f3b4b; --text:#eef2f9; --muted:#b0bccc; --accent:#8db6ff; --accent-hover:#b3ceff; --accent-soft:rgba(141,182,255,.12); --accent-line:rgba(141,182,255,.3); --radius:1rem; }
+    [data-theme="light"] { --bg:#f4f6fa; --surface:#fff; --surface-2:#eef1f6; --border:#d5dce6; --text:#152033; --muted:#4f5d70; --accent:#1553c7; --accent-hover:#0e3f9c; --accent-soft:rgba(21,83,199,.07); --accent-line:rgba(21,83,199,.22); }
+    body { font:100%/1.55 system-ui,sans-serif; }
+    a { text-underline-offset:.2em; }
+    .wrap { max-width:76rem; padding:0 clamp(1rem,4vw,3rem); }
+    .top { color:#fff; background:var(--hero); }
+    .top a { color:#fff; }
+    .top nav { max-width:none; padding:1.25rem 0; }
+    .top nav .crumb { font-weight:700; text-decoration:underline; }
+    .top nav .links a { color:#fff; text-decoration:underline; font-size:1rem; }
+    .top .theme-toggle { border-color:rgba(255,255,255,.35); color:#fff; }
+    .top .hero { text-align:left; max-width:none; margin:0; padding:clamp(1.5rem,5vw,3.5rem) 0 clamp(2.5rem,5vw,4rem); }
+    .kicker { display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; margin-bottom:1rem; }
+    .kicker .k { font-size:.8rem; font-weight:800; letter-spacing:.08em; text-transform:uppercase; color:#d7e2ff; }
+    .pill { font-size:.75rem; font-weight:700; letter-spacing:0; text-transform:none; padding:.15rem .6rem; border-radius:1rem; background:#daf5e6; color:#0d5a33; }
+    .pill.ver { background:rgba(255,255,255,.14); color:#fff; border:1px solid rgba(255,255,255,.3); }
+    .top .hero h1 { font-size:clamp(2.3rem,5vw,4rem); letter-spacing:-.03em; line-height:1.08; margin-bottom:1rem; }
+    .top .hero h1 span { color:var(--hl); }
+    .top .hero h1 .dev { display:inline-block; color:#fff; transition:opacity .25s,transform .25s; }
+    .top .hero p { color:#d7e2ff; margin:0 0 1.25rem; max-width:68ch; font-size:1.15rem; }
+    .top .hero p.notice { font-size:.9rem; max-width:88ch; padding:.6rem .9rem; border-radius:.6rem; background:rgba(0,0,0,.25); border:1px solid rgba(255,255,255,.3); color:#fff; margin-bottom:1.5rem; }
+    .top .hero-buttons { justify-content:flex-start; }
+    .top .btn-primary { background:#fff; color:var(--ink); }
+    .top .btn-primary:hover { background:#e3ebff; color:var(--ink); }
+    .top .btn-outline { border-color:rgba(255,255,255,.45); color:#fff; }
+    .top .btn-outline:hover { background:rgba(255,255,255,.12); color:#fff; }
+    .subnav { position:sticky; top:0; z-index:5; background:color-mix(in srgb,var(--bg) 88%,transparent); backdrop-filter:blur(8px); border-bottom:1px solid var(--border); }
+    .subnav .wrap { display:flex; gap:.5rem; overflow-x:auto; padding-top:.6rem; padding-bottom:.6rem; }
+    .subnav a { white-space:nowrap; padding:.35rem .9rem; border-radius:2rem; border:1px solid var(--border); background:var(--surface); color:var(--text); font-size:.92rem; }
+    .subnav a:hover { border-color:var(--c); color:var(--text); }
+    section { padding:3rem 0 0; scroll-margin-top:3.5rem; }
+    main { padding-bottom:1rem; }
+    .section-head { text-align:left; max-width:none; margin:0 0 1.25rem; }
+    .section-head .eyebrow { display:none; }
+    .section-head h2 { font-size:1.75rem; display:flex; align-items:center; gap:.6rem; letter-spacing:-.03em; }
+    .section-head h2::before { content:""; flex:none; width:.7rem; height:1.6rem; border-radius:.3rem; background:var(--c); }
+    .section-head p { max-width:65ch; }
+    .story, .flow-col, .feature-card, .download-card, .faq details, .rule, .cat, .step { border-radius:1rem !important; }
+    .story .q::before, .story .q::after { color:var(--c); }
+    .flow-col.core { border-color:var(--c); }
+    .browser { border-radius:1rem; }
+    footer { max-width:76rem; text-align:left; display:flex; flex-wrap:wrap; justify-content:space-between; gap:.75rem 2rem; padding:1.5rem clamp(1rem,4vw,3rem); margin-top:4rem; border-top:1px solid var(--border); font-size:.92rem; }
+    footer .footer-links { justify-content:flex-start; margin:0; gap:.5rem 1.25rem; }
+    footer .footer-links a { text-decoration:underline; }
+    footer > p { width:100%; }
+    .node { border-left:3px solid var(--c); }
+    .feature-card { border-top:3px solid var(--c) !important; }
+    .top .hero p.devices { font-size:.95rem; font-weight:600; color:var(--hl); margin-top:-.5rem; }
+    .pill.beta { background:#fde7c2; color:#7a4300; }
+    .pill.adv { background:#e6e0ff; color:#3d2a85; }
+    .top .hero-stats { justify-content:flex-start; margin:0 0 1.25rem; }
+    .top .hero-stats div { text-align:left; }
+    .top .hero-stats strong { color:#fff; }
+    .top .hero-stats span { color:#d7e2ff; }
+    .rule-tag.when { color:var(--c); background:color-mix(in srgb,var(--c) 14%,transparent); }
+    @media (max-width: 640px) {
+      .top .hero-buttons { flex-direction:row; align-items:flex-start; }
+      .top nav { padding:1rem 0; }
+    }
+    :root { --c:#ffb35c; --hero:radial-gradient(ellipse at 92% 10%,#e8912c 0,transparent 62%),linear-gradient(120deg,#3a1e06,#8f4b10 65%,#b8681c); --hl:#ffe1b8; --ink:#6b3608; } [data-theme="light"] { --c:#d9821e; }
   </style>
 </head>
 <body>
+  <div class="top"><div class="wrap">
   <nav>
-    <div class="logo">Event Engine + Axis<small><a href="https://mo3he.github.io/">Part of Mo3he's Axis camera projects</a></small></div>
+    <a class="crumb" href="https://axis.mohome.net/#events">&larr; All projects &middot; Automation</a>
     <div class="links">
-      <a href="#how" class="opt">How it works</a>
-      <a href="#preview">Try it</a>
-      <a href="#download">Download</a>
+      <a href="/about/" class="opt">About &amp; contact</a>
       <a href="https://github.com/Mo3he/Event-Engine-ACAP" target="_blank" rel="noopener">GitHub</a>
-      <a href="https://github.com/sponsors/Mo3he" target="_blank" rel="noopener" class="sponsor opt">Sponsor</a>
       <button class="theme-toggle" id="themeToggle" type="button" aria-label="Toggle light and dark theme">
         <svg id="iconSun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
         <svg id="iconMoon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
       </button>
     </div>
   </nav>
-
   <header class="hero">
-    <div class="badge">Open Source &middot; ACAP for Axis devices</div>
-    <h1>Make your camera <span>react on its own</span></h1>
-    <p>An If-This-Then-That rule engine that runs on the camera. Pick what starts a rule, add conditions, then chain actions: record, move the camera, sound a siren, show a message, alert Teams or Slack, or talk to building and industrial systems. No server needed.</p>
+    <div class="kicker"><span class="k">Event Engine &middot; ACAP</span><span class="pill">Stable</span><span class="pill">Easy setup</span><span class="pill ver" id="heroVer">v1.10.7 &middot; Updated 30 Nov 2026</span></div>
+    <h1>Make your <span class="dev" id="heroWord">device</span> <span>react on its own</span></h1>
+    <p>An If-This-Then-That rule engine that runs on the device. Pick what starts a rule, add conditions, then chain actions: record, move the device, sound a siren, show a message, alert Teams or Slack, or talk to building and industrial systems. No server needed.</p>
+      <p class="devices">Works on Axis cameras, door stations, intercoms, speakers, radars and encoders.</p>
     <div class="hero-stats"><div><strong>16</strong><span>triggers</span></div><div><strong>9</strong><span>conditions</span></div><div><strong>39</strong><span>actions</span></div><div><strong>43</strong><span>ready-made templates</span></div></div>
+    <p class="notice"><strong>Disclaimer:</strong> This is an independent, community-developed ACAP package and is <strong>not an official Axis Communications product</strong>. It is not affiliated with, endorsed by, or supported by Axis Communications AB. Use at your own risk.</p>
     <div class="hero-buttons">
       <a href="#preview" class="btn btn-primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 18v3"/></svg> Try the live preview</a>
       <a href="#download" class="btn btn-outline"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Download</a>
     </div>
   </header>
-
-  <div class="disclaimer"><div>
-    <strong>Disclaimer:</strong> This is an independent, community-developed ACAP package and is <strong>not an official Axis Communications product</strong>. It is not affiliated with, endorsed by, or supported by Axis Communications AB. Use at your own risk.
   </div></div>
+  <div class="subnav" role="navigation" aria-label="On this page"><div class="wrap"><a href="#why">Why use it</a><a href="#how">How it works</a><a href="#preview">Preview</a><a href="#capabilities">Capabilities</a><a href="#features">Features</a><a href="#download">Download</a><a href="#install">Install</a><a href="#faq">Questions</a></div></div>
 
   <main>
     <section id="why">
@@ -251,15 +311,15 @@
         <div class="section-head">
           <span class="eyebrow">Why you'd use it</span>
           <h2>Rules people build with Event Engine</h2>
-          <p>Six examples from the template library. Each one runs entirely on the camera.</p>
+          <p>Six examples from the template library. Each one runs entirely on the device.</p>
         </div>
         <div class="rule-grid">
           <article class="rule"><h3>Night-time intruder response</h3><div class="rule-row"><span class="rule-tag when">When</span><p>Object Analytics spots a person inside the perimeter zone</p></div><div class="rule-row"><span class="rule-tag if">Only if</span><p>It's between 19:00 and 06:00 and the system is armed</p></div><div class="rule-row"><span class="rule-tag then">Then</span><ul><li>Start recording</li><li>Sound the siren and strobe</li><li>Switch on the alarm output for 30 seconds</li><li>Send a Telegram message with a snapshot</li><li>Show a warning on the video</li></ul></div></article>
           <article class="rule"><h3>Catch tailgating at a door</h3><div class="rule-row"><span class="rule-tag when">When</span><p>The door opens <em>and</em> motion is detected within 8 seconds of each other</p></div><div class="rule-row"><span class="rule-tag if">Only if</span><p>It's outside office hours</p></div><div class="rule-row"><span class="rule-tag then">Then</span><ul><li>Record 30 seconds</li><li>Send a Telegram alert with a snapshot</li><li>Pulse the alarm relay</li></ul></div></article>
           <article class="rule"><h3>Room air quality on a speaker display</h3><div class="rule-row"><span class="rule-tag when">When</span><p>Every 60 seconds</p></div><div class="rule-row"><span class="rule-tag then">Then</span><ul><li>Read CO₂, temperature and humidity from a nearby Axis air quality sensor</li><li>Show the values on an Axis speaker display</li></ul></div><p class="rule-note">No broker, gateway or server: one Axis device reads another directly.</p></article>
-          <article class="rule"><h3>Follow the sun</h3><div class="rule-row"><span class="rule-tag when">When</span><p>The sun sets at the camera's location</p></div><div class="rule-row"><span class="rule-tag then">Then</span><ul><li>Switch the camera to night mode</li><li>Turn on the IR illuminator at 80%</li></ul></div><p class="rule-note">A matching sunrise rule switches back. The times adjust through the year automatically.</p></article>
+          <article class="rule"><h3>Follow the sun</h3><div class="rule-row"><span class="rule-tag when">When</span><p>The sun sets at the device's location</p></div><div class="rule-row"><span class="rule-tag then">Then</span><ul><li>Switch the camera to night mode</li><li>Turn on the IR illuminator at 80%</li></ul></div><p class="rule-note">A matching sunrise rule switches back. The times adjust through the year automatically.</p></article>
           <article class="rule"><h3>Block-listed plate to a Milestone alarm</h3><div class="rule-row"><span class="rule-tag when">When</span><p>AXIS License Plate Verifier reads a plate</p></div><div class="rule-row"><span class="rule-tag if">Only if</span><p>The plate is on the block list and hasn't been reported yet</p></div><div class="rule-row"><span class="rule-tag then">Then</span><ul><li>Raise an alarm in Milestone XProtect that shows the plate and a snapshot</li></ul></div></article>
-          <article class="rule"><h3>The camera as a SCADA edge node</h3><div class="rule-row"><span class="rule-tag when">When</span><p>Every 30 seconds</p></div><div class="rule-row"><span class="rule-tag then">Then</span><ul><li>Read the latest sensor values</li><li>Publish them as Sparkplug B to Ignition or another SCADA host</li></ul></div><p class="rule-note">Replaces the industrial gateway normally placed between the camera and the plant network.</p></article>
+          <article class="rule"><h3>The device as a SCADA edge node</h3><div class="rule-row"><span class="rule-tag when">When</span><p>Every 30 seconds</p></div><div class="rule-row"><span class="rule-tag then">Then</span><ul><li>Read the latest sensor values</li><li>Publish them as Sparkplug B to Ignition or another SCADA host</li></ul></div><p class="rule-note">Replaces the industrial gateway normally placed between the device and the plant network.</p></article>
         </div>
         <p class="more-link"><a href="use-cases.html">Browse all 43 ready-made templates &rarr;</a></p>
       </div>
@@ -269,28 +329,28 @@
       <div class="wrap">
         <div class="section-head">
           <span class="eyebrow">How it works</span>
-          <h2>One camera, any number of rules</h2>
+          <h2>One device, any number of rules</h2>
           <p>Each rule listens for one or more triggers, checks its conditions and then runs its actions in order. Rules can also check and control other Axis devices on the network.</p>
         </div>
         <div class="flow">
           <div class="flow-col">
             <h3>What starts a rule</h3>
-            <div class="node"><span class="i" aria-hidden="true">📡</span><div><strong>Camera and analytics events</strong><span>Motion, Object Analytics, plates, sensors, I/O</span></div></div>
-            <div class="node"><span class="i" aria-hidden="true">⏰</span><div><strong>Time</strong><span>Schedules, cron, sunrise and sunset</span></div></div>
-            <div class="node"><span class="i" aria-hidden="true">🔌</span><div><strong>Other systems</strong><span>MQTT, webhooks, Modbus, Sparkplug, GPS</span></div></div>
+            <div class="node"><div><strong>Device and analytics events</strong><span>Motion, Object Analytics, plates, sensors, I/O</span></div></div>
+            <div class="node"><div><strong>Time</strong><span>Schedules, cron, sunrise and sunset</span></div></div>
+            <div class="node"><div><strong>Other systems</strong><span>MQTT, webhooks, Modbus, Sparkplug, GPS</span></div></div>
           </div>
           <div class="flow-link"><span class="arrow" aria-hidden="true"></span><small>trigger fires</small></div>
           <div class="flow-col core">
-            <h3>Event Engine, on the camera</h3>
-            <div class="node"><span class="i" aria-hidden="true">🧩</span><div><strong>Checks conditions</strong><span>Time, day or night, variables, other devices</span></div></div>
-            <div class="node"><span class="i" aria-hidden="true">⚙️</span><div><strong>Runs actions in order</strong><span>With delays, cooldowns and limits</span></div></div>
+            <h3>Event Engine, on the device</h3>
+            <div class="node"><div><strong>Checks conditions</strong><span>Time, day or night, variables, other devices</span></div></div>
+            <div class="node"><div><strong>Runs actions in order</strong><span>With delays, cooldowns and limits</span></div></div>
           </div>
           <div class="flow-link"><span class="arrow" aria-hidden="true"></span><small>actions run</small></div>
           <div class="flow-col">
             <h3>What happens</h3>
-            <div class="node"><span class="i" aria-hidden="true">📹</span><div><strong>This camera or others</strong><span>Record, PTZ, overlays, sirens, speakers, I/O</span></div></div>
-            <div class="node"><span class="i" aria-hidden="true">💬</span><div><strong>People are told</strong><span>Slack, Teams, Telegram, email</span></div></div>
-            <div class="node"><span class="i" aria-hidden="true">🏭</span><div><strong>Systems are updated</strong><span>MQTT, HTTP, InfluxDB, Modbus, SCADA, VMS</span></div></div>
+            <div class="node"><div><strong>This device or others</strong><span>Record, PTZ, overlays, sirens, speakers, I/O</span></div></div>
+            <div class="node"><div><strong>People are told</strong><span>Slack, Teams, Telegram, email</span></div></div>
+            <div class="node"><div><strong>Systems are updated</strong><span>MQTT, HTTP, InfluxDB, Modbus, SCADA, VMS</span></div></div>
           </div>
         </div>
         <p class="flow-note">The preview uses invented sample data. Connect the app to your real device and network for live results.</p>
@@ -302,7 +362,7 @@
         <div class="section-head">
           <span class="eyebrow">Web interface</span>
           <h2>Try the rule editor</h2>
-          <p>Example triggers and actions are simulated; no camera rule is created or executed.</p>
+          <p>Example triggers and actions are simulated; no device rule is created or executed.</p>
         </div>
         <div class="browser">
           <div class="browser-bar">
@@ -325,12 +385,12 @@
         <div class="section-head">
           <span class="eyebrow">Everything it can do</span>
           <h2>Building blocks for your rules</h2>
-          <p>Mix and match these in any rule. Most camera actions can also target another Axis device on the network.</p>
+          <p>Mix and match these in any rule. Most device actions can also target another Axis device on the network.</p>
         </div>
         <div class="catalog">
-          <div class="cat"><h3>16 triggers</h3><p>What starts a rule.</p><div><ul class="chips"><li>Any camera or sensor event</li><li>Object Analytics scenarios</li><li>Schedules, cron, sunrise and sunset</li><li>MQTT messages</li><li>HTTP webhooks</li><li>I/O inputs, including wire cut</li><li>Manual “Fire now”</li><li>Another rule ran</li><li>Counter reaches a value</li><li>Modbus readings</li><li>Modbus device errors</li><li>Sparkplug commands</li><li>GPS position updates</li><li>GPS speed</li><li>Geofence entry and exit</li><li>GPS fix lost</li></ul></div></div>
+          <div class="cat"><h3>16 triggers</h3><p>What starts a rule.</p><div><ul class="chips"><li>Any device event</li><li>Object Analytics scenarios</li><li>Schedules, cron, sunrise and sunset</li><li>MQTT messages</li><li>HTTP webhooks</li><li>I/O inputs, including wire cut</li><li>Manual “Fire now”</li><li>Another rule ran</li><li>Counter reaches a value</li><li>Modbus readings</li><li>Modbus device errors</li><li>Sparkplug commands</li><li>GPS position updates</li><li>GPS speed</li><li>Geofence entry and exit</li><li>GPS fix lost</li></ul></div></div>
           <div class="cat"><h3>9 conditions</h3><p>Checks that must pass before the actions run.</p><div><ul class="chips"><li>Time window</li><li>Day or night</li><li>I/O state</li><li>Counter value</li><li>Variable value</li><li>Event data</li><li>Web check (status, text or JSON value)</li><li>Object Analytics occupancy</li><li>Current event state</li></ul></div></div>
-          <div class="cat wide"><h3>39 actions</h3><p>What happens, run in the order you choose.</p><div class="cat-groups"><div><h4>Tell people</h4><ul class="chips"><li>Slack</li><li>Microsoft Teams</li><li>Telegram</li><li>Email with snapshot</li><li>Batched digest</li></ul></div><div><h4>Control the camera</h4><ul class="chips"><li>Recording</li><li>Text overlay</li><li>Image overlay</li><li>PTZ preset</li><li>Guard tour</li><li>Day/night mode</li><li>Privacy mask</li><li>Wiper</li><li>Illuminator and strobe</li></ul></div><div><h4>Sound and signals</h4><ul class="chips"><li>Audio clip</li><li>Siren and light</li><li>Speaker display text</li><li>Paging console action</li><li>Paging console button</li><li>I/O output</li><li>I/O flash patterns</li></ul></div><div><h4>Send data</h4><ul class="chips"><li>HTTP request</li><li>MQTT</li><li>Snapshot upload</li><li>FTP / SFTP upload</li><li>InfluxDB</li><li>Syslog</li><li>Sparkplug B</li><li>Modbus write</li><li>Camera event for VMS</li></ul></div><div><h4>Logic and system</h4><ul class="chips"><li>Delay</li><li>Set variable</li><li>Counter</li><li>Run another rule</li><li>Enable or disable a rule</li><li>Read device data</li><li>Set camera parameter</li><li>Start or stop an app</li><li>Object Analytics counts</li></ul></div></div></div>
+          <div class="cat wide"><h3>39 actions</h3><p>What happens, run in the order you choose.</p><div class="cat-groups"><div><h4>Tell people</h4><ul class="chips"><li>Slack</li><li>Microsoft Teams</li><li>Telegram</li><li>Email with snapshot</li><li>Batched digest</li></ul></div><div><h4>Control the device</h4><ul class="chips"><li>Recording</li><li>Text overlay</li><li>Image overlay</li><li>PTZ preset</li><li>Guard tour</li><li>Day/night mode</li><li>Privacy mask</li><li>Wiper</li><li>Illuminator and strobe</li></ul></div><div><h4>Sound and signals</h4><ul class="chips"><li>Audio clip</li><li>Siren and light</li><li>Speaker display text</li><li>Paging console action</li><li>Paging console button</li><li>I/O output</li><li>I/O flash patterns</li></ul></div><div><h4>Send data</h4><ul class="chips"><li>HTTP request</li><li>MQTT</li><li>Snapshot upload</li><li>FTP / SFTP upload</li><li>InfluxDB</li><li>Syslog</li><li>Sparkplug B</li><li>Modbus write</li><li>Device event for VMS</li></ul></div><div><h4>Logic and system</h4><ul class="chips"><li>Delay</li><li>Set variable</li><li>Counter</li><li>Run another rule</li><li>Enable or disable a rule</li><li>Read device data</li><li>Set device parameter</li><li>Start or stop an app</li><li>Object Analytics counts</li></ul></div></div></div>
         </div>
       </div>
     </section>
@@ -341,12 +401,12 @@
           <h2>Powerful when you need it, simple when you don't</h2>
         </div>
         <div class="features">
-          <div class="feature-card"><div class="icon" aria-hidden="true">🔗</div><h3>Combine triggers</h3><p>Run a rule when any trigger fires, when all fire within a few seconds, or only while all are active, like a door opening plus motion.</p></div>
-          <div class="feature-card"><div class="icon" aria-hidden="true">🛰️</div><h3>Control other Axis devices</h3><p>Detect on one camera, check a second device, then act on a third: speakers, sirens, I/O modules and paging consoles included.</p></div>
-          <div class="feature-card"><div class="icon" aria-hidden="true">🧠</div><h3>Variables and counters</h3><p>Arm and disarm the system, count events and escalate once a limit is reached.</p></div>
-          <div class="feature-card"><div class="icon" aria-hidden="true">✏️</div><h3>Live values in messages</h3><p>Drop the camera name, time, a sensor reading or the GPS speed into any alert, overlay or message.</p></div>
-          <div class="feature-card"><div class="icon" aria-hidden="true">🛑</div><h3>Cooldowns and limits</h3><p>Avoid alert floods with a minimum gap between runs and a cap per minute, hour or day.</p></div>
-          <div class="feature-card"><div class="icon" aria-hidden="true">📦</div><h3>43 ready-made templates</h3><p>Import a <a href="use-cases.html">template</a>, fill in your details and you're running.</p></div>
+          <div class="feature-card"><h3>Combine triggers</h3><p>Run a rule when any trigger fires, when all fire within a few seconds, or only while all are active, like a door opening plus motion.</p></div>
+          <div class="feature-card"><h3>Control other Axis devices</h3><p>Detect on one device, check a second device, then act on a third: speakers, sirens, I/O modules and paging consoles included.</p></div>
+          <div class="feature-card"><h3>Variables and counters</h3><p>Arm and disarm the system, count events and escalate once a limit is reached.</p></div>
+          <div class="feature-card"><h3>Live values in messages</h3><p>Drop the device name, time, a sensor reading or the GPS speed into any alert, overlay or message.</p></div>
+          <div class="feature-card"><h3>Cooldowns and limits</h3><p>Avoid alert floods with a minimum gap between runs and a cap per minute, hour or day.</p></div>
+          <div class="feature-card"><h3>43 ready-made templates</h3><p>Import a <a href="use-cases.html">template</a>, fill in your details and you're running.</p></div>
         </div>
       </div>
     </section>
@@ -356,7 +416,7 @@
         <div class="section-head">
           <span class="eyebrow">Download</span>
           <h2>Get Event Engine</h2>
-          <p>Free and open source. Pick the package for your camera's processor.</p>
+          <p>Free and open source. Pick the package for your device's processor.</p>
         </div>
         <div class="download-card">
           <div class="row"><h3>Event Engine</h3><span class="version" id="relVersion">Latest release on GitHub</span></div>
@@ -396,9 +456,9 @@
           <h2>Good to know</h2>
         </div>
         <div class="faq">
-          <details><summary>Do I need a server or cloud service?</summary><p>No. Rules run entirely on the camera. External services are only contacted if you add an action that sends to them.</p></details>
-          <details><summary>Does it replace the camera's built-in event rules?</summary><p>It extends them. Event Engine uses the same device events, adds many more actions, and can fire its own events that the camera's built-in rules and a VMS can react to.</p></details>
-          <details><summary>Can a rule affect the camera?</summary><p>Yes. Actions can start recordings, move PTZ, change overlays, use I/O, or operate supported signals. Review and test rules before enabling them.</p></details>
+          <details><summary>Do I need a server or cloud service?</summary><p>No. Rules run entirely on the device. External services are only contacted if you add an action that sends to them.</p></details>
+          <details><summary>Does it replace the device's built-in event rules?</summary><p>It extends them. Event Engine uses the same device events, adds many more actions, and can fire its own events that the device's built-in rules and a VMS can react to.</p></details>
+          <details><summary>Can a rule affect the device?</summary><p>Yes. Actions can start recordings, move PTZ, change overlays, use I/O, or operate supported signals. Review and test rules before enabling them.</p></details>
           <details><summary>Where is the full manual?</summary><p>See the <a href="help.html">online manual</a>, the <a href="use-cases.html">use cases</a> and the <a href="https://github.com/Mo3he/Event-Engine-ACAP#readme" target="_blank" rel="noopener">README</a>.</p></details>
           <details><summary>Is Event Engine an official Axis product?</summary><p>No. It is an independent community-developed ACAP.</p></details>
         </div>
@@ -411,7 +471,8 @@
       <a href="https://github.com/Mo3he/Event-Engine-ACAP" target="_blank" rel="noopener">GitHub</a>
       <a href="https://github.com/Mo3he/Event-Engine-ACAP#readme" target="_blank" rel="noopener">Full documentation</a>
       <a href="https://github.com/Mo3he/Event-Engine-ACAP/issues" target="_blank" rel="noopener">Report an issue</a>
-      <a href="https://mo3he.github.io/">All projects</a>
+      <a href="/about/">About &amp; contact</a>
+      <a href="https://axis.mohome.net/">All projects</a>
       <a href="https://github.com/sponsors/Mo3he" target="_blank" rel="noopener">Sponsor</a>
       <a href="https://buymeacoffee.com/mo3he" target="_blank" rel="noopener">Buy Me a Coffee</a>
       <a href="help.html" target="_blank" rel="noopener">Online manual</a>
@@ -470,13 +531,17 @@
           for (i = 0; i < releases.length && !rel; i++) if (!releases[i].draft && !releases[i].prerelease) rel = releases[i];
           for (i = 0; i < releases.length && !rel; i++) if (!releases[i].draft) rel = releases[i];
           if (!rel) return;
+          var relDate = new Date(rel.published_at);
+          var heroVer = document.getElementById('heroVer');
+          if (heroVer) heroVer.textContent = rel.tag_name + ' \u00b7 Updated ' + relDate.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
           document.getElementById('relVersion').textContent = rel.tag_name + (rel.prerelease ? ' (pre-release)' : '') + ' \u00b7 ' + new Date(rel.published_at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
           var buttons = document.querySelectorAll('a[data-arch]');
           for (i = 0; i < buttons.length; i++) {
             var arch = buttons[i].getAttribute('data-arch');
+            var suffix = buttons[i].getAttribute('data-suffix') || ('_' + arch + '.eap');
             for (var j = 0; j < rel.assets.length; j++) {
               var name = rel.assets[j].name.toLowerCase();
-              if (name.endsWith('_' + arch + '.eap') && !name.includes('_hksv_')) {
+              if (name.endsWith(suffix) && !name.includes('_hksv_')) {
                 buttons[i].href = rel.assets[j].browser_download_url;
                 buttons[i].removeAttribute('target');
                 break;
@@ -485,6 +550,16 @@
           }
         })
         .catch(function () {});
+
+      var word = document.getElementById('heroWord');
+      if (word && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        var words = ["device", "camera", "door station", "intercom", "speaker", "radar", "encoder"], w = 0;
+        setInterval(function () {
+          w = (w + 1) % words.length;
+          word.style.opacity = '0'; word.style.transform = 'translateY(8px)';
+          setTimeout(function () { word.textContent = words[w]; word.style.opacity = '1'; word.style.transform = 'none'; }, 250);
+        }, 3000);
+      }
     })();
   </script>
 </body>
