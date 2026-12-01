@@ -103,6 +103,8 @@ typedef struct {
     time_t io_since;      /* when edge first matched; 0=not pending */
     int    io_last_state; /* last evaluated state: 1=active, 0=inactive, -1=unknown */
     int    io_pending;    /* a port event waits for io_flush() */
+    int    io_debounce_ms; /* input must be quiet this long before its state is evaluated */
+    gint64 io_due_ms;      /* monotonic ms when the pending state may be evaluated */
 
     /* counter_threshold */
     char   counter_name[64];
@@ -180,6 +182,9 @@ static int            sub_count = 0;
 static unsigned       modbus_serial_next = 0;
 static Trigger_Fire_Fn fire_fn  = NULL;
 static guint          io_flush_source = 0;
+
+#define IO_DEBOUNCE_DEFAULT_MS 300
+#define IO_DEBOUNCE_MAX_MS     10000
 
 /*-----------------------------------------------------
  * Scheduler callback bridge
@@ -490,6 +495,9 @@ int Triggers_Subscribe_Rule(const char* rule_id, cJSON* triggers_array) {
                 }
                 cJSON* hold_j = cJSON_GetObjectItem(trig, "hold_secs");
                 if (hold_j) s->io_hold_secs = (int)hold_j->valuedouble;
+                cJSON* deb_j = cJSON_GetObjectItem(trig, "debounce_ms");
+                int deb = cJSON_IsNumber(deb_j) ? (int)deb_j->valuedouble : IO_DEBOUNCE_DEFAULT_MS;
+                s->io_debounce_ms = deb < 0 ? 0 : deb > IO_DEBOUNCE_MAX_MS ? IO_DEBOUNCE_MAX_MS : deb;
                 s->io_last_state = -1;
             }
 
@@ -709,23 +717,111 @@ static void fire_from_cache(Subscription* s, const char* type) {
     cJSON_Delete(tdata);
 }
 
-/* Evaluates the latest state of each I/O input trigger. Port events are only
- * cached on arrival; this runs at idle priority, after every queued event is
- * dispatched. Actions are slow (a privacy mask takes ~300 ms), so a bouncing
- * input queues edges faster than rules run. Replaying each one made a
- * rising/falling rule pair toggle for seconds after the input had settled;
- * now only the settled state counts, and only when it changed. */
+static gint64 now_ms(void) {
+    return g_get_monotonic_time() / 1000;
+}
+
+/* Reads the port's logical state now, like port.cgi reports it, since port
+ * events can lag behind a bouncing input. Returns 1/0, or -1 on failure. */
+static int io_read_port(int port) {
+    char req[64];
+    snprintf(req, sizeof(req), "io/port.cgi?checkactive=%d", port);
+    char* resp = ACAP_VAPIX_Get(req);
+    if (!resp) return -1;
+    char key[24];
+    snprintf(key, sizeof(key), "port%d=", port);
+    const char* v = strstr(resp, key);
+    int state = -1;
+    if (v) {
+        v += strlen(key);
+        if (strncmp(v, "inactive", 8) == 0) state = 0;
+        else if (strncmp(v, "active", 6) == 0) state = 1;
+    }
+    free(resp);
+    return state;
+}
+
+static gboolean io_flush(gpointer user_data);
+
+/* Runs io_flush() when the earliest pending I/O trigger is due. Idle priority,
+ * so port events already queued are cached (and push deadlines back) first. */
+static void io_schedule_flush(void) {
+    gint64 due = -1;
+    for (int i = 0; i < sub_count; i++) {
+        Subscription* s = &subs[i];
+        if (s->io_pending && (due < 0 || s->io_due_ms < due)) due = s->io_due_ms;
+    }
+    if (io_flush_source) {
+        g_source_remove(io_flush_source);
+        io_flush_source = 0;
+    }
+    if (due < 0) return;
+    gint64 wait = due - now_ms();
+    io_flush_source = g_timeout_add_full(G_PRIORITY_DEFAULT_IDLE,
+                                         wait > 0 ? (guint)wait : 0, io_flush, NULL, NULL);
+}
+
+/* Marks every I/O input trigger on this port pending with one shared deadline
+ * (the longest debounce among them), so a rising and a falling rule on the
+ * same port always judge the same settled state. */
+static void io_mark_pending(int port) {
+    int deb = 0;
+    for (int i = 0; i < sub_count; i++) {
+        Subscription* s = &subs[i];
+        if (s->type == TRIG_IO_INPUT && s->io_edge != 3 && s->io_port == port && !s->passive
+            && s->io_debounce_ms > deb)
+            deb = s->io_debounce_ms;
+    }
+    gint64 due = now_ms() + deb;
+    for (int i = 0; i < sub_count; i++) {
+        Subscription* s = &subs[i];
+        if (s->type != TRIG_IO_INPUT || s->io_edge == 3 || s->io_port != port || s->passive) continue;
+        s->io_pending = 1;
+        s->io_due_ms  = due;
+    }
+    io_schedule_flush();
+}
+
+/* Evaluates the state of each I/O input trigger once the input has been quiet
+ * for its debounce time. Port events are only cached on arrival and each one
+ * pushes the deadline back, so a bouncing contact fires at most once, after it
+ * settles. Before deciding, the actual port state is read back once per port,
+ * because events can still be in flight. Only a changed state counts. */
 static gboolean io_flush(gpointer user_data) {
     (void)user_data;
     io_flush_source = 0;
+    gint64 now = now_ms();
+    struct { int port, state; } reads[8];
+    int nreads = 0;
     for (int i = 0; i < sub_count; i++) {
         Subscription* s = &subs[i];
-        if (!s->io_pending) continue;
+        if (!s->io_pending || s->io_due_ms > now) continue;
         s->io_pending = 0;
 
+        int active = -1;
         cJSON* st = s->cached_data ? cJSON_GetObjectItem(s->cached_data, "state") : NULL;
-        if (!cJSON_IsBool(st)) continue;
-        int active = cJSON_IsTrue(st) ? 1 : 0;
+        if (cJSON_IsBool(st)) active = cJSON_IsTrue(st) ? 1 : 0;
+
+        if (s->io_port > 0) {
+            int read_state = -2;
+            for (int r = 0; r < nreads; r++)
+                if (reads[r].port == s->io_port) read_state = reads[r].state;
+            if (read_state == -2) {
+                read_state = io_read_port(s->io_port);
+                if (nreads < (int)(sizeof(reads) / sizeof(reads[0]))) {
+                    reads[nreads].port  = s->io_port;
+                    reads[nreads].state = read_state;
+                    nreads++;
+                }
+            }
+            if (read_state >= 0 && read_state != active) {
+                active = read_state;
+                if (cJSON_IsBool(st))
+                    cJSON_ReplaceItemInObject(s->cached_data, "state", cJSON_CreateBool(active));
+            }
+        }
+        if (active < 0) continue;
+
         if (active == s->io_last_state) continue;
         s->io_last_state = active;
 
@@ -740,6 +836,7 @@ static gboolean io_flush(gpointer user_data) {
         }
         fire_from_cache(s, "io_input");
     }
+    io_schedule_flush();
     return G_SOURCE_REMOVE;
 }
 
@@ -776,9 +873,7 @@ void Triggers_On_VAPIX_Event(cJSON* event, unsigned int subscription) {
         cache_event(s, event);
 
         if (s->type == TRIG_IO_INPUT && s->io_edge != 3) {
-            s->io_pending = 1;
-            if (!io_flush_source)
-                io_flush_source = g_idle_add(io_flush, NULL);
+            io_mark_pending(s->io_port);
             continue;
         }
 

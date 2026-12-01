@@ -4369,9 +4369,11 @@ static void action_ir_cut_filter(cJSON* cfg) {
     if (resp) free(resp);
 }
 
-/* privacy_mask — enable or disable a named privacy mask.
+/* privacy_mask — enable or disable a named privacy mask, or all of them.
  * Masks live under root.Image.I<ch-1>.Overlay.MaskWindows.M<n>.
- * We scan by name to find the right slot, then set Enabled=yes/no. */
+ * We scan by name to find the right slot, then set Enabled=yes/no.
+ * mask_id "*" uses privacymask.cgi enable_all/disable_all: one request
+ * that switches every mask together. */
 static void action_privacy_mask(cJSON* cfg) {
     const char* mask_name = cJSON_GetStringValue(cJSON_GetObjectItem(cfg, "mask_id"));
     if (!mask_name || !mask_name[0]) { LOG_ACTION_ERR("privacy_mask: no mask_id specified"); return; }
@@ -4379,6 +4381,20 @@ static void action_privacy_mask(cJSON* cfg) {
     cJSON* en_j = cJSON_GetObjectItem(cfg, "enabled");
     int idx     = ch_j ? (int)ch_j->valuedouble - 1 : 0;
     int enabled = (!en_j || cJSON_IsTrue(en_j)) ? 1 : 0;
+
+    if (strcmp(mask_name, "*") == 0) {
+        const char* what = enabled ? "privacy_mask: enable all masks" : "privacy_mask: disable all masks";
+        char* resp = VAPIX_GET(cfg, enabled ? "privacymask.cgi?action=enable_all"
+                                            : "privacymask.cgi?action=disable_all");
+        if (vapix_ok(cfg, what, resp)) {
+            if (resp && strncmp(resp, "Error", 5) == 0)
+                LOG_ACTION_ERR("%s failed: %s", what, resp);
+            else
+                LOG("privacy_mask: %s all masks", enabled ? "enabled" : "disabled");
+        }
+        free(resp);
+        return;
+    }
 
     for (int n = 0; n < 32; n++) {
         char name_req[128];
