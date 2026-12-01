@@ -14,7 +14,7 @@ Axis camera. Build rules that react to camera events, schedules, MQTT messages,
 or webhooks and respond with HTTP requests, MQTT publishes, recordings, PTZ
 moves, overlays, I/O outputs, siren/light signals, and more.
 
-**[Visit the Homepage](https://mo3he.github.io/Event-Engine-ACAP/)**
+**[Visit the Homepage](https://axis.mohome.net/Event-Engine-ACAP/)**
 
 > **Disclaimer:** Independent, community-developed ACAP package. Not an official
 > Axis product and not affiliated with, endorsed by, or supported by Axis
@@ -662,7 +662,7 @@ either way.
 
 ## Links
 
-- [Homepage](https://mo3he.github.io/Event-Engine-ACAP/)
+- [Homepage](https://axis.mohome.net/Event-Engine-ACAP/)
 - [User manual](https://mo3he.github.io/Event-Engine-ACAP/help.html)
 - [Use cases](https://mo3he.github.io/Event-Engine-ACAP/use-cases.html)
 - [Axis Communications](https://www.axis.com/)
