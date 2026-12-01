@@ -2157,6 +2157,19 @@ int main(void) {
 
     LOG("------ Starting %s ------", APP_PACKAGE);
 
+    /* First, before any library installs GLib's signal handler: a SIGTERM
+     * that arrives during startup (AXIS OS restarts the app right after an
+     * install) then waits on this source and stops the app as soon as the
+     * main loop runs. Created later, it missed such a signal, and the app ran
+     * on until systemd killed it 90 s later. */
+    main_loop = g_main_loop_new(NULL, FALSE);
+    GSource* sig = g_unix_signal_source_new(SIGTERM);
+    if (sig) {
+        g_source_set_callback(sig, Signal_Handler, NULL, NULL);
+        g_source_attach(sig, NULL);
+        g_source_unref(sig);
+    }
+
     cJSON* settings = ACAP_Init(APP_PACKAGE, Settings_Updated);
     if (!settings) {
         LOG_WARN("ACAP_Init failed");
@@ -2245,14 +2258,6 @@ int main(void) {
     g_timeout_add_seconds(1, Engine_Tick, NULL);
 
     ACAP_EVENTS_Fire_State("EngineReady", 1);
-
-    main_loop = g_main_loop_new(NULL, FALSE);
-    GSource* sig = g_unix_signal_source_new(SIGTERM);
-    if (sig) {
-        g_source_set_callback(sig, Signal_Handler, NULL, NULL);
-        g_source_attach(sig, NULL);
-        g_source_unref(sig);
-    }
 
     LOG("Event Engine running — %d rules loaded", RuleEngine_Count());
     g_main_loop_run(main_loop);

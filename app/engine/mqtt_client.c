@@ -96,6 +96,10 @@ static int                   will_retain = 0;
  * between the worker thread and the settings/status callers, so every access
  * outside MQTT_Init goes through cfg_lock. */
 static pthread_mutex_t       cfg_lock = PTHREAD_MUTEX_INITIALIZER;
+/* Bumped (under cfg_lock) by every reconnect request. The worker remembers
+ * the value it connected with, so a wake whose change it already picked up
+ * does not drop a fresh session. */
+static unsigned              cfg_gen  = 0;
 static int                   server_index = 0;
 static char                  active_host[256] = "";
 static int                   active_port = 0;
@@ -150,11 +154,18 @@ static void buf_append(Buf* b, const uint8_t* src, int n) {
 
 static void buf_append_u8(Buf* b, uint8_t v) { buf_append(b, &v, 1); }
 
-static void request_reconnect(void) {
+static void wake_worker(void) {
     if (wake_pipe[1] < 0) return;
     uint8_t byte = 1;
     ssize_t ignored = write(wake_pipe[1], &byte, 1);
     (void)ignored;
+}
+
+static void request_reconnect(void) {
+    pthread_mutex_lock(&cfg_lock);
+    cfg_gen++;
+    pthread_mutex_unlock(&cfg_lock);
+    wake_worker();
 }
 
 static void drain_pipe(int fd) {
@@ -791,6 +802,7 @@ static void* worker_fn(void* arg) {
         MQTT_Config active;
         pthread_mutex_lock(&cfg_lock);
         memcpy(&active, &cfg, sizeof(active));
+        unsigned active_gen = cfg_gen;
         pthread_mutex_unlock(&cfg_lock);
 
         if (!active.enabled || !active.host[0]) {
@@ -913,6 +925,10 @@ static void* worker_fn(void* arg) {
 
             if (wake_pipe[0] >= 0 && FD_ISSET(wake_pipe[0], &rfds)) {
                 drain_pipe(wake_pipe[0]);
+                pthread_mutex_lock(&cfg_lock);
+                int stale = cfg_gen == active_gen;
+                pthread_mutex_unlock(&cfg_lock);
+                if (stale) continue; /* this session already uses the change */
                 LOG("reconnect requested");
                 forced_reconnect = 1;
                 break;
@@ -1091,12 +1107,15 @@ int MQTT_Reconfigure(MQTT_Config* config) {
 
     memcpy(&cfg, config, sizeof(MQTT_Config));
     int restart = host_changed || auth_changed || list_changed || enable_changed;
-    if (restart) server_index = 0;   /* always come back to the primary broker */
+    if (restart) {
+        server_index = 0;   /* always come back to the primary broker */
+        cfg_gen++;          /* with the copy, so a worker that takes it skips the wake */
+    }
     pthread_mutex_unlock(&cfg_lock);
 
     /* Wake the worker whether or not it is currently connected: while it is
      * backing off it must pick up the corrected settings straight away. */
-    if (restart) request_reconnect();
+    if (restart) wake_worker();
     return 1;
 }
 
