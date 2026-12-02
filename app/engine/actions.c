@@ -31,9 +31,11 @@
 #define LOG_WARN(fmt, args...) EventLog_Syslog(LOG_WARNING, "actions", fmt, ## args)
 
 /* LOG_ACTION_ERR: logs to syslog, writes to event log for the current rule, and
- * captures into g_action_error so the test endpoint can return it to the UI. */
-static char        g_action_error[512]   = "";
-static const char* g_current_rule_id     = NULL;
+ * captures into g_action_error so the test endpoint can return it to the UI.
+ * Per thread: rules fire on other threads than the test endpoint, and one
+ * rule's failure must not become another action's result. */
+static __thread char        g_action_error[512] = "";
+static __thread const char* g_current_rule_id = NULL;
 
 static void action_error_setf(const char* fmt, ...) {
     va_list ap;
