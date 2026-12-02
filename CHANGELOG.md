@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Guard Tour, Day/Night (IR cut filter) and Privacy Mask actions report a
+  failure when the device refuses the change or has no `param.cgi` (recorders
+  such as the AXIS S3008 Mk II), and when the named tour or mask does not exist.
+  They used to report success without changing anything.
+- `{{camera.ip}}` and the alert stream's `ipAddress` are filled on devices
+  without `param.cgi`: the address now comes from the network interface with
+  the default route.
 - Update the bundled cJSON to 1.7.19 (hardening fixes from upstream).
 
 ## v1.11.0 - Own HTTP server, event and VAPIX layers
