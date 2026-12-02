@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.11.1 - Accurate action results on recorders
 
 - Guard Tour, Day/Night (IR cut filter) and Privacy Mask actions report a
   failure when the device refuses the change or has no `param.cgi` (recorders
