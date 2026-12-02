@@ -13,6 +13,9 @@
 - `{{camera.ip}}` and the alert stream's `ipAddress` are filled on devices
   without `param.cgi`: the address now comes from the network interface with
   the default route.
+- A rule failing in the background no longer turns a manual action test
+  (Test button, `POST /actions`) into a failure with that rule's error, and
+  a failure is recorded against the rule that had it.
 - Update the bundled cJSON to 1.7.19 (hardening fixes from upstream).
 
 ## v1.11.0 - Own HTTP server, event and VAPIX layers
