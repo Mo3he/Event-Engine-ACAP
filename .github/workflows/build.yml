@@ -100,6 +100,21 @@ jobs:
              -o /tmp/certs_test tools/certs_test.c app/engine/certs.c app/cJSON.c -lssl -lcrypto -lpthread
           /tmp/certs_test
 
+  http_server:
+    name: HTTP server tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install GLib headers
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libglib2.0-dev
+      - name: Build and run the routing, body and response tests
+        run: |
+          cc -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined \
+             $(pkg-config --cflags gio-2.0) -o /tmp/http_server_test \
+             tools/http_server_test.c app/http.c app/cJSON.c \
+             $(pkg-config --libs gio-2.0) -lm
+          /tmp/http_server_test
+
   rule_secrets:
     name: Rule secret masking tests
     runs-on: ubuntu-latest
@@ -159,9 +174,9 @@ jobs:
               extra=
               if [ "$mode" = async ]; then extra=-DTEST_ASYNC_API; fi
               $CC -ffunction-sections -fdata-sections $extra \
-                $(pkg-config --cflags glib-2.0 gio-2.0 axevent fcgi) \
+                $(pkg-config --cflags glib-2.0 gio-2.0 axevent) \
                 /src/tools/event_unsubscribe_test.c -Wl,--gc-sections,-z,now \
-                $(pkg-config --libs glib-2.0 gio-2.0 fcgi) -o /tmp/unsubscribe-test
+                $(pkg-config --libs glib-2.0 gio-2.0) -o /tmp/unsubscribe-test
               qemu-aarch64 /opt/axis/acapsdk/sysroots/aarch64/usr/lib/ld-linux-aarch64.so.1 \
                 --library-path /opt/axis/acapsdk/sysroots/aarch64/usr/lib /tmp/unsubscribe-test
             done
@@ -172,8 +187,8 @@ jobs:
   # refuses to publish one without a passing record for these exact files.
   draft_release:
     name: Draft release
-    needs: [docs_sync, sparkplug_codec, modbus_codec, scheduler, gps_nmea, gps_reader, certs, rule_secrets,
-            build_acap]
+    needs: [docs_sync, sparkplug_codec, modbus_codec, scheduler, gps_nmea, gps_reader, certs, http_server,
+            rule_secrets, build_acap]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:

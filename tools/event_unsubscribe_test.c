@@ -1,7 +1,8 @@
 /* Build twice with the SDK, with and without TEST_ASYNC_API, and without
- * linking libaxevent. --gc-sections discards the unused ACAP runtime. */
-#include "../app/ACAP.c"
-#undef puts
+ * linking libaxevent. --gc-sections discards the rest of the module. */
+#include <stdarg.h>
+
+#include "../app/axevents.c"
 
 static GMutex worker_mutex;
 static GCond worker_cond;
@@ -18,13 +19,20 @@ static guint pending_subscription;
 static gpointer pending_user_data;
 #endif
 
-static void on_warning(const char *message) {
+void EventLog_Syslog(int priority, const char *source, const char *fmt, ...) {
+    (void)source;
+    if (priority > LOG_WARNING) return;
+    va_list ap;
+    va_start(ap, fmt);
+    gchar *message = g_strdup_vprintf(fmt, ap);
+    va_end(ap);
     g_assert_nonnull(strstr(message, "subscription"));
+    g_free(message);
     warnings++;
 }
 
 gboolean ax_event_handler_unsubscribe(AXEventHandler *handler, guint subscription, GError **error) {
-    g_assert_true(handler == ACAP_EVENTS_HANDLER);
+    g_assert_true(handler == (AXEventHandler *)&worker_mutex);
     g_assert_cmpuint(subscription, >, 0);
     g_assert_false(g_main_context_is_owner(g_main_context_default()));
     g_mutex_lock(&worker_mutex);
@@ -46,7 +54,7 @@ gboolean ax_event_handler_unsubscribe_and_notify(
     AXUnsubscribeCompleteCallback callback,
     gpointer user_data,
     GError **error) {
-    g_assert_true(handler == ACAP_EVENTS_HANDLER);
+    g_assert_true(handler == (AXEventHandler *)&worker_mutex);
     async_calls++;
     if (fail_unsubscribe) {
         if (!error_without_detail)
@@ -75,9 +83,9 @@ static void run_case(guint subscription, gboolean fail, gboolean no_detail) {
     worker_released = FALSE;
     int previous_warnings = warnings;
     g_assert_true(g_main_context_acquire(g_main_context_default()));
-    unsubscribe_async(subscription);
+    stop_subscription(subscription);
     g_main_context_release(g_main_context_default());
-    g_assert_true(subscription_retired(subscription));
+    g_assert_true(is_retired(subscription));
 
 #ifdef TEST_ASYNC_API
     if (!fail)
@@ -92,25 +100,24 @@ static void run_case(guint subscription, gboolean fail, gboolean no_detail) {
     g_idle_add(mark_main_loop_live, &main_loop_live);
     while (!main_loop_live)
         g_main_context_iteration(NULL, FALSE);
-    g_assert_true(subscription_retired(subscription));
+    g_assert_true(is_retired(subscription));
     g_mutex_lock(&worker_mutex);
     worker_released = TRUE;
     g_cond_signal(&worker_cond);
     g_mutex_unlock(&worker_mutex);
-    while (fail ? warnings == previous_warnings : subscription_retired(subscription)) {
+    while (fail ? warnings == previous_warnings : is_retired(subscription)) {
         g_assert_cmpint(g_get_monotonic_time(), <, deadline);
         g_main_context_iteration(NULL, FALSE);
         g_usleep(1000);
     }
 #endif
     g_assert_cmpint(warnings, ==, previous_warnings + (fail ? 1 : 0));
-    g_assert_cmpint(subscription_retired(subscription), ==, fail);
+    g_assert_cmpint(is_retired(subscription), ==, fail);
 }
 
 int main(void) {
     /* The handler is opaque to the test; no event-service connection is made. */
-    ACAP_EVENTS_HANDLER = (AXEventHandler *)&worker_mutex;
-    ACAP_Set_Warning_Hook(on_warning);
+    handler = (AXEventHandler *)&worker_mutex;
     run_case(1, FALSE, FALSE);
     run_case(2, TRUE, FALSE);
     run_case(3, TRUE, TRUE);
@@ -118,17 +125,17 @@ int main(void) {
     g_assert_cmpint(async_calls, ==, 3);
     g_assert_cmpint(legacy_calls, ==, 0);
     fail_unsubscribe = FALSE;
-    unsubscribe_async(4);
+    stop_subscription(4);
     GError *error = g_error_new_literal(G_IO_ERROR, G_IO_ERROR_FAILED, "completion test failure");
     pending_callback(pending_subscription, pending_user_data, error);
-    g_assert_true(subscription_retired(4));
+    g_assert_true(is_retired(4));
     g_assert_cmpint(warnings, ==, 3);
 #else
     g_assert_cmpint(legacy_calls, ==, 3);
     g_assert_cmpint(async_calls, ==, 0);
 #endif
-    g_hash_table_destroy(retired_subscriptions);
-    retired_subscriptions = NULL;
+    g_hash_table_destroy(retired);
+    retired = NULL;
     g_cond_clear(&worker_cond);
     g_mutex_clear(&worker_mutex);
 #ifdef TEST_ASYNC_API

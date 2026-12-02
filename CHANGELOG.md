@@ -1,5 +1,30 @@
 # Changelog
 
+## v1.11.0 - Own HTTP server, event and VAPIX layers
+
+### Upgrading to 1.11.0
+
+- The undocumented `GET /app` and `GET /status` endpoints are removed. Use
+  `GET /engine` for status and `GET /settings` for the settings.
+
+### Changes in 1.11.0
+
+- **No more SDK wrapper:** the bundled `ACAP.c` library is replaced by the
+  app's own modules for the REST API, Axis events, VAPIX, settings and files.
+  The API keeps its URLs (`/local/acap_event_engine/<endpoint>`), now served
+  by the app's own HTTP server behind the manifest's reverse proxies instead
+  of FastCGI.
+- **Larger requests:** request bodies up to 1 MB are accepted, so large rule
+  imports no longer fail. Larger requests get HTTP 413.
+- **Device API calls time out:** local VAPIX requests give up after 30 s, and
+  one slow request no longer holds up the others. A request's HTTP status
+  could be mixed up with another request's when two ran at once; fixed.
+- **Safer saves:** rules, variables, settings and the Event Log are written to
+  a temporary file and renamed, so a power cut during a save no longer leaves
+  a corrupt file.
+- **Shutdown:** the API stops before the engine does, so a request arriving
+  during shutdown no longer runs against stopped modules.
+
 ## v1.10.8 - I/O Input debounce and all-mask privacy control
 
 ### Upgrading to 1.10.8

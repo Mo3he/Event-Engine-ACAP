@@ -12,7 +12,7 @@
 
 #include "event_log.h"
 #include "alert_stream.h"
-#include "../ACAP.h"
+#include "../device.h"
 
 #define LOG(fmt, args...)      syslog(LOG_INFO,    "alert_stream: " fmt, ## args)
 #define LOG_WARN(fmt, args...) EventLog_Syslog(LOG_WARNING, "alert_stream", fmt, ## args)
@@ -50,10 +50,10 @@ static char* build_event_json(const char* rule_id, const char* rule_name,
     cJSON* obj = cJSON_CreateObject();
 
     /* Device info — best effort */
-    const char* ip = ACAP_DEVICE_Prop("IPv4");
+    const char* ip = Device_Prop("IPv4");
     if (ip) cJSON_AddStringToObject(obj, "ipAddress", ip);
 
-    const char* serial = ACAP_DEVICE_Prop("serial");
+    const char* serial = Device_Prop("serial");
     if (serial) cJSON_AddStringToObject(obj, "macAddress", serial);
 
     time_t now = time(NULL);

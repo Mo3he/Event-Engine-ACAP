@@ -7,7 +7,8 @@
 
 #include "event_log.h"
 #include "scheduler.h"
-#include "../ACAP.h"
+#include "../device.h"
+#include "../settings.h"
 
 #define LOG(fmt, args...)      syslog(LOG_INFO,    "scheduler: " fmt, ## args)
 #define LOG_WARN(fmt, args...) EventLog_Syslog(LOG_WARNING, "scheduler", fmt, ## args)
@@ -238,7 +239,7 @@ int Scheduler_Is_Daytime(double lat, double lon, int sunrise_offset_sec, int sun
     double shift = floor((sunrise + sunset) / 2.0 / 86400.0) * 86400.0;
     sunrise -= shift;
     sunset  -= shift;
-    double sod = ACAP_DEVICE_Seconds_Since_Midnight();
+    double sod = Device_Seconds_Since_Midnight();
     for (int day = -1; day <= 1; day++) {
         double t = sod + day * 86400.0;
         if (t >= sunrise && t < sunset) return 1;
@@ -310,7 +311,7 @@ int Scheduler_Register(const char* rule_id, int trigger_index, cJSON* config) {
         double lon_val = lon_j ? lon_j->valuedouble : 0.0;
         /* Fall back to engine settings lat/lon if trigger doesn't specify them */
         if (lat_val == 0.0 && lon_val == 0.0) {
-            cJSON* sett = ACAP_Get_Config("settings");
+            cJSON* sett = Settings_Get();
             cJSON* eng = sett ? cJSON_GetObjectItem(sett, "engine") : NULL;
             if (eng) {
                 cJSON* elat = cJSON_GetObjectItem(eng, "latitude");

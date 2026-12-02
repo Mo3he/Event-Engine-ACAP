@@ -8,7 +8,12 @@
 #include <glib-unix.h>
 #include <curl/curl.h>
 
-#include "ACAP.h"
+#include "http.h"
+#include "files.h"
+#include "device.h"
+#include "vapix.h"
+#include "axevents.h"
+#include "settings.h"
 #include "cJSON.h"
 #include "engine/rule_engine.h"
 #include "engine/event_log.h"
@@ -25,6 +30,8 @@
 #include "engine/rule_secrets.h"
 
 #define APP_PACKAGE "acap_event_engine"
+/* manifest.json's reverseProxy entries point here. */
+#define HTTP_PORT   2218
 
 #define LOG(fmt, args...)      { syslog(LOG_INFO,    fmt, ## args); printf(fmt "\n", ## args); }
 #define LOG_WARN(fmt, args...) { EventLog_Syslog(LOG_WARNING, "", fmt, ## args); printf("WARN: " fmt "\n", ## args); }
@@ -280,13 +287,17 @@ static int validate_rule_json(cJSON* rule_json, char* error, size_t error_size) 
     return 1;
 }
 
+static cJSON* manifest = NULL;
+
+static const char* manifest_setup(const char* key) {
+    cJSON* setup = cJSON_GetObjectItem(cJSON_GetObjectItem(manifest, "acapPackageConf"), "setup");
+    const char* value = cJSON_GetStringValue(cJSON_GetObjectItem(setup, key));
+    return value && value[0] ? value : NULL;
+}
+
 static const char* app_version(void) {
-    cJSON* manifest = ACAP_Get_Config("manifest");
-    if (!manifest) return "unknown";
-    cJSON* pkg = cJSON_GetObjectItem(manifest, "acapPackageConf");
-    cJSON* setup = pkg ? cJSON_GetObjectItem(pkg, "setup") : NULL;
-    const char* version = setup ? cJSON_GetStringValue(cJSON_GetObjectItem(setup, "version")) : NULL;
-    return version && version[0] ? version : "unknown";
+    const char* version = manifest_setup("version");
+    return version ? version : "unknown";
 }
 
 /*=====================================================
@@ -323,12 +334,12 @@ static void save_mqtt_password(const char* pw) {
     if (!pw || !pw[0]) return;
     cJSON* obj = cJSON_CreateObject();
     cJSON_AddStringToObject(obj, "pw", pw);
-    ACAP_FILE_Write(MQTT_PASS_FILE, obj);
+    Files_Write(MQTT_PASS_FILE, obj);
     cJSON_Delete(obj);
 }
 
 static void load_mqtt_password(char* out, size_t out_size) {
-    cJSON* obj = ACAP_FILE_Read(MQTT_PASS_FILE);
+    cJSON* obj = Files_Read(MQTT_PASS_FILE);
     if (!obj) return;
     const char* pw = cJSON_GetStringValue(cJSON_GetObjectItem(obj, "pw"));
     if (pw) snprintf(out, out_size, "%s", pw);
@@ -464,7 +475,7 @@ static void apply_smtp_config(cJSON* smtp_json) {
     if (pass && pass[0]) {
         cJSON* obj = cJSON_CreateObject();
         cJSON_AddStringToObject(obj, "pw", pass);
-        ACAP_FILE_Write(SMTP_PASS_FILE, obj);
+        Files_Write(SMTP_PASS_FILE, obj);
         cJSON_Delete(obj);
         cJSON* pw_item = cJSON_GetObjectItem(smtp_json, "password");
         if (pw_item) cJSON_SetValuestring(pw_item, "");
@@ -473,7 +484,7 @@ static void apply_smtp_config(cJSON* smtp_json) {
 
 static void add_stored_password(cJSON* settings, const char* service, const char* file) {
     cJSON* cfg = cJSON_GetObjectItem(settings, service);
-    cJSON* obj = ACAP_FILE_Read(file);
+    cJSON* obj = Files_Read(file);
     const char* pw = obj ? cJSON_GetStringValue(cJSON_GetObjectItem(obj, "pw")) : NULL;
     if (cJSON_IsObject(cfg) && pw && pw[0]) {
         if (cJSON_GetObjectItem(cfg, "password"))
@@ -492,9 +503,9 @@ static void settings_secrets_hook(cJSON* settings_copy) {
 
 /* Versions before 1.10.2 put the SMTP password back into the settings after
  * saving it, so localdata/settings.json may still hold it. The settings were
- * already stripped in memory during ACAP_Init(); write them back. */
+ * already stripped in memory during Settings_Init(); write them back. */
 static void scrub_saved_settings(cJSON* settings) {
-    cJSON* saved = ACAP_FILE_Read("localdata/settings.json");
+    cJSON* saved = Files_Read("localdata/settings.json");
     if (!saved) return;
     int dirty = 0;
     const char* services[] = { "smtp", "mqtt" };
@@ -504,16 +515,12 @@ static void scrub_saved_settings(cJSON* settings) {
     }
     cJSON_Delete(saved);
     if (dirty) {
-        ACAP_FILE_Write("localdata/settings.json", settings);
+        Files_Write("localdata/settings.json", settings);
         LOG("Removed stored passwords from settings.json");
     }
 }
 
-static void acap_warning_to_log(const char* message) {
-    EventLog_System("acap", "warning", "%s", message);
-}
-
-static void Settings_Updated(const char* service, cJSON* data) {
+static void on_settings_changed(const char* service, cJSON* data) {
     if (strcmp(service, "mqtt") == 0)
         apply_mqtt_config(data);
     else if (strcmp(service, "engine") == 0)
@@ -529,19 +536,19 @@ static void Settings_Updated(const char* service, cJSON* data) {
 /*=====================================================
  * HTTP Helpers
  *=====================================================*/
-static const char* get_method(const ACAP_HTTP_Request req) {
-    return ACAP_HTTP_Get_Method(req);
+static const char* get_method(const HttpRequest* req) {
+    return Http_Method(req);
 }
 
-static cJSON* get_body_json(const ACAP_HTTP_Request req) {
-    const char* body = ACAP_HTTP_Get_Body(req);
+static cJSON* get_body_json(const HttpRequest* req) {
+    const char* body = Http_Body(req);
     if (!body || !*body) return NULL;
     return cJSON_Parse(body);
 }
 
 /* Exports leave out passwords and tokens unless ?include_secrets=1. */
-static int want_secrets(const ACAP_HTTP_Request req) {
-    char* v = ACAP_HTTP_Request_Param(req, "include_secrets");
+static int want_secrets(const HttpRequest* req) {
+    char* v = Http_Param(req, "include_secrets");
     int yes = v && (strcmp(v, "1") == 0 || strcmp(v, "true") == 0);
     free(v);
     return yes;
@@ -610,12 +617,12 @@ static void restore_rule_secrets(cJSON* rule, const char* id, cJSON* report) {
  *
  * DELETE /rules?id=UUID               - Delete a rule
  *=====================================================*/
-static void HTTP_Rules(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
+static void HTTP_Rules(HttpResponse* resp, const HttpRequest* req) {
     const char* method = get_method(req);
 
     if (strcmp(method, "GET") == 0) {
-        char* id = ACAP_HTTP_Request_Param(req, "id");
-        char* action = ACAP_HTTP_Request_Param(req, "action");
+        char* id = Http_Param(req, "id");
+        char* action = Http_Param(req, "action");
         
         /* GET ?action=export → bulk export all rules (full details) as file download */
         if (!id && action && *action && strcmp(action, "export") == 0) {
@@ -624,11 +631,10 @@ static void HTTP_Rules(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
             unsigned json_size = json_str ? strlen(json_str) : 0;
             
             if (json_str && json_size > 0) {
-                ACAP_HTTP_Header_FILE(resp, "rules_backup.json", "application/json", json_size);
-                ACAP_HTTP_Respond_Data(resp, json_size, (const void*)json_str);
+                Http_Respond_File(resp, "rules_backup.json", "application/json", json_str, json_size);
                 free(json_str);
             } else {
-                ACAP_HTTP_Respond_Error(resp, 500, "Failed to serialize rules");
+                Http_Respond_Error(resp, 500, "Failed to serialize rules");
             }
             cJSON_Delete(full_arr);
             if (action) free(action);
@@ -641,7 +647,7 @@ static void HTTP_Rules(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
             if (!rule) { 
                 if (id) free(id);
                 if (action) free(action);
-                ACAP_HTTP_Respond_Error(resp, 404, "Rule not found"); 
+                Http_Respond_Error(resp, 404, "Rule not found"); 
                 return; 
             }
 
@@ -668,14 +674,13 @@ static void HTTP_Rules(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
                 unsigned json_size = json_str ? strlen(json_str) : 0;
                 
                 if (json_str) {
-                    ACAP_HTTP_Header_FILE(resp, filename, "application/json", json_size);
-                    ACAP_HTTP_Respond_Data(resp, json_size, (const void*)json_str);
+                    Http_Respond_File(resp, filename, "application/json", json_str, json_size);
                     free(json_str);
                 } else {
-                    ACAP_HTTP_Respond_Error(resp, 500, "Failed to serialize rule");
+                    Http_Respond_Error(resp, 500, "Failed to serialize rule");
                 }
             } else {
-                ACAP_HTTP_Respond_JSON(resp, rule);
+                Http_Respond_JSON(resp, rule);
             }
 
             cJSON_Delete(rule);
@@ -685,17 +690,17 @@ static void HTTP_Rules(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
             if (id) free(id);
             if (action) free(action);
             cJSON* list = RuleEngine_List();
-            ACAP_HTTP_Respond_JSON(resp, list);
+            Http_Respond_JSON(resp, list);
             cJSON_Delete(list);
         }
 
     } else if (strcmp(method, "POST") == 0) {
-        char* action = ACAP_HTTP_Request_Param(req, "action");
+        char* action = Http_Param(req, "action");
         
         /* POST ?action=export → bulk export all rules (JSON response body, full details) */
         if (action && *action && strcmp(action, "export") == 0) {
             cJSON* full_arr = export_all_rules(want_secrets(req));
-            ACAP_HTTP_Respond_JSON(resp, full_arr);
+            Http_Respond_JSON(resp, full_arr);
             cJSON_Delete(full_arr);
             if (action) free(action);
             return;
@@ -705,14 +710,14 @@ static void HTTP_Rules(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
         if (action && *action && strcmp(action, "import") == 0) {
             cJSON* body = get_body_json(req);
             if (!body) { 
-                ACAP_HTTP_Respond_Error(resp, 400, "Invalid JSON body"); 
+                Http_Respond_Error(resp, 400, "Invalid JSON body"); 
                 if (action) free(action);
                 return; 
             }
 
             if (!cJSON_IsArray(body)) {
                 cJSON_Delete(body);
-                ACAP_HTTP_Respond_Error(resp, 400, "Import body must be a JSON array of rules");
+                Http_Respond_Error(resp, 400, "Import body must be a JSON array of rules");
                 if (action) free(action);
                 return;
             }
@@ -779,7 +784,7 @@ static void HTTP_Rules(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
             cJSON_AddNumberToObject(result, "success", success);
             cJSON_AddNumberToObject(result, "failed", total - success);
             
-            ACAP_HTTP_Respond_JSON(resp, result);
+            Http_Respond_JSON(resp, result);
             cJSON_Delete(result);
             if (action) free(action);
             return;
@@ -787,32 +792,32 @@ static void HTTP_Rules(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
 
         if (action) free(action);
         cJSON* body = get_body_json(req);
-        if (!body) { ACAP_HTTP_Respond_Error(resp, 400, "Invalid JSON body"); return; }
+        if (!body) { Http_Respond_Error(resp, 400, "Invalid JSON body"); return; }
 
-        char* id = ACAP_HTTP_Request_Param(req, "id");
+        char* id = Http_Param(req, "id");
         if (id && *id) {
-            /* POST ?id=... → update existing rule (PUT body not supported by ACAP) */
+            /* POST ?id=... → update existing rule */
             cJSON* en   = cJSON_GetObjectItem(body, "enabled");
             cJSON* name = cJSON_GetObjectItem(body, "name");
             if (en && !name) {
                 /* Enable/disable shortcut */
                 int result = RuleEngine_SetEnabled(id, cJSON_IsTrue(en) ? 1 : 0);
                 free(id); cJSON_Delete(body);
-                if (!result) { ACAP_HTTP_Respond_Error(resp, 404, "Rule not found"); return; }
-                ACAP_HTTP_Respond_Text(resp, "OK");
+                if (!result) { Http_Respond_Error(resp, 404, "Rule not found"); return; }
+                Http_Respond_Text(resp, "OK");
                 return;
             }
             restore_rule_secrets(body, RuleEngine_Exists(id) ? id : NULL, NULL);
             char error[256] = "";
             if (!validate_rule_json(body, error, sizeof(error))) {
                 free(id); cJSON_Delete(body);
-                ACAP_HTTP_Respond_Error(resp, 400, error);
+                Http_Respond_Error(resp, 400, error);
                 return;
             }
             int result = RuleEngine_Update(id, body);
             free(id); cJSON_Delete(body);
-            if (!result) { ACAP_HTTP_Respond_Error(resp, 404, "Rule not found"); return; }
-            ACAP_HTTP_Respond_Text(resp, "OK");
+            if (!result) { Http_Respond_Error(resp, 404, "Rule not found"); return; }
+            Http_Respond_Text(resp, "OK");
         } else {
             /* POST (no id) → create new rule, unless the body names one that
              * already exists, in which case this is an update. */
@@ -825,46 +830,46 @@ static void HTTP_Rules(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
             if (!validate_rule_json(body, error, sizeof(error))) {
                 cJSON_Delete(secrets_report);
                 cJSON_Delete(body);
-                ACAP_HTTP_Respond_Error(resp, 400, error);
+                Http_Respond_Error(resp, 400, error);
                 return;
             }
             if (exists) {
                 cJSON_Delete(secrets_report);
                 int updated = RuleEngine_Update(body_id, body);
                 cJSON_Delete(body);
-                if (!updated) { ACAP_HTTP_Respond_Error(resp, 500, "Failed to update rule"); return; }
-                ACAP_HTTP_Respond_Text(resp, "OK");
+                if (!updated) { Http_Respond_Error(resp, 500, "Failed to update rule"); return; }
+                Http_Respond_Text(resp, "OK");
                 return;
             }
             char new_id[37] = "";
             if (!RuleEngine_Add(body, new_id)) {
                 cJSON_Delete(secrets_report);
                 cJSON_Delete(body);
-                ACAP_HTTP_Respond_Error(resp, 500, "Failed to add rule");
+                Http_Respond_Error(resp, 500, "Failed to add rule");
                 return;
             }
             cJSON_Delete(body);
             cJSON* result = secrets_report;
             cJSON_AddStringToObject(result, "id", new_id);
             cJSON_AddStringToObject(result, "status", "created");
-            ACAP_HTTP_Respond_JSON(resp, result);
+            Http_Respond_JSON(resp, result);
             cJSON_Delete(result);
         }
 
     } else if (strcmp(method, "DELETE") == 0) {
-        char* id = ACAP_HTTP_Request_Param(req, "id");
+        char* id = Http_Param(req, "id");
         if (!id || !*id) {
             if (id) free(id);
-            ACAP_HTTP_Respond_Error(resp, 400, "Missing id parameter");
+            Http_Respond_Error(resp, 400, "Missing id parameter");
             return;
         }
         int result = RuleEngine_Delete(id);
         free(id);
-        if (!result) { ACAP_HTTP_Respond_Error(resp, 404, "Rule not found"); return; }
-        ACAP_HTTP_Respond_Text(resp, "OK");
+        if (!result) { Http_Respond_Error(resp, 404, "Rule not found"); return; }
+        Http_Respond_Text(resp, "OK");
 
     } else {
-        ACAP_HTTP_Respond_Error(resp, 405, "Method not allowed");
+        Http_Respond_Error(resp, 405, "Method not allowed");
     }
 }
 
@@ -872,10 +877,10 @@ static void HTTP_Rules(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
  * GET /local/acap_event_engine/triggers
  * Returns catalog of available trigger types
  *=====================================================*/
-static void HTTP_Triggers(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
+static void HTTP_Triggers(HttpResponse* resp, const HttpRequest* req) {
     (void)req;
     cJSON* catalog = Triggers_Catalog();
-    ACAP_HTTP_Respond_JSON(resp, catalog);
+    Http_Respond_JSON(resp, catalog);
     cJSON_Delete(catalog);
 }
 
@@ -885,19 +890,19 @@ static void HTTP_Triggers(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) 
  * POST /local/acap_event_engine/actions
  * Test a single action without saving a rule
  *=====================================================*/
-static void HTTP_Actions(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
+static void HTTP_Actions(HttpResponse* resp, const HttpRequest* req) {
     const char* method = get_method(req);
 
     if (strcmp(method, "POST") == 0) {
         cJSON* body = get_body_json(req);
-        if (!body) { ACAP_HTTP_Respond_Error(resp, 400, "Invalid JSON"); return; }
+        if (!body) { Http_Respond_Error(resp, 400, "Invalid JSON"); return; }
 
         const char* type   = cJSON_GetStringValue(cJSON_GetObjectItem(body, "type"));
         cJSON*      config = cJSON_GetObjectItem(body, "config");
 
         if (!type || !config) {
             cJSON_Delete(body);
-            ACAP_HTTP_Respond_Error(resp, 400, "Missing 'type' or 'config'");
+            Http_Respond_Error(resp, 400, "Missing 'type' or 'config'");
             return;
         }
 
@@ -908,7 +913,7 @@ static void HTTP_Actions(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
         cJSON* result = cJSON_CreateObject();
         cJSON_AddBoolToObject(result, "success", ok == 0 && !action_err);
         if (action_err) cJSON_AddStringToObject(result, "error", action_err);
-        ACAP_HTTP_Respond_JSON(resp, result);
+        Http_Respond_JSON(resp, result);
         cJSON_Delete(result);
         return;
     }
@@ -963,7 +968,7 @@ static void HTTP_Actions(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
         cJSON_AddItemToArray(arr, t);
     }
 
-    ACAP_HTTP_Respond_JSON(resp, arr);
+    Http_Respond_JSON(resp, arr);
     cJSON_Delete(arr);
 }
 
@@ -975,8 +980,8 @@ static void HTTP_Actions(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
  * DELETE /acapevents?id=X    - Remove a user-defined ACAP event
  *=====================================================*/
 
-#define ACAP_EVENTS_FILE     "settings/events.json"   /* bundled system events — read only */
-#define ACAP_USER_EVENTS_FILE "localdata/events.json"  /* user-created events — persists across reinstalls */
+#define SYSTEM_EVENTS_FILE     "settings/events.json"   /* bundled system events — read only */
+#define USER_EVENTS_FILE "localdata/events.json"  /* user-created events — persists across reinstalls */
 
 static int acap_event_is_system(const char* id) {
     return id && (strcmp(id, "RuleFired") == 0 ||
@@ -984,13 +989,13 @@ static int acap_event_is_system(const char* id) {
                   strcmp(id, "EngineReady") == 0);
 }
 
-static void HTTP_AcapEvents(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
+static void HTTP_AcapEvents(HttpResponse* resp, const HttpRequest* req) {
     const char* method = get_method(req);
 
     if (strcmp(method, "GET") == 0) {
         /* Merge system events + user events into one array */
-        cJSON* system_evs = ACAP_FILE_Read(ACAP_EVENTS_FILE);
-        cJSON* user_evs   = ACAP_FILE_Read(ACAP_USER_EVENTS_FILE);
+        cJSON* system_evs = Files_Read(SYSTEM_EVENTS_FILE);
+        cJSON* user_evs   = Files_Read(USER_EVENTS_FILE);
         cJSON* merged = cJSON_CreateArray();
         if (system_evs) {
             cJSON* e; cJSON_ArrayForEach(e, system_evs) cJSON_AddItemToArray(merged, cJSON_Duplicate(e, 1));
@@ -1000,21 +1005,21 @@ static void HTTP_AcapEvents(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req
             cJSON* e; cJSON_ArrayForEach(e, user_evs) cJSON_AddItemToArray(merged, cJSON_Duplicate(e, 1));
             cJSON_Delete(user_evs);
         }
-        ACAP_HTTP_Respond_JSON(resp, merged);
+        Http_Respond_JSON(resp, merged);
         cJSON_Delete(merged);
         return;
     }
 
     if (strcmp(method, "POST") == 0) {
         cJSON* body = get_body_json(req);
-        if (!body) { ACAP_HTTP_Respond_Error(resp, 400, "Invalid JSON body"); return; }
+        if (!body) { Http_Respond_Error(resp, 400, "Invalid JSON body"); return; }
 
         const char* id   = cJSON_GetStringValue(cJSON_GetObjectItem(body, "id"));
         const char* name = cJSON_GetStringValue(cJSON_GetObjectItem(body, "name"));
 
         if (!id || !*id) {
             cJSON_Delete(body);
-            ACAP_HTTP_Respond_Error(resp, 400, "Missing 'id'");
+            Http_Respond_Error(resp, 400, "Missing 'id'");
             return;
         }
 
@@ -1022,29 +1027,29 @@ static void HTTP_AcapEvents(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req
             if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
                   (*p >= '0' && *p <= '9') || *p == '_')) {
                 cJSON_Delete(body);
-                ACAP_HTTP_Respond_Error(resp, 400, "Event id must contain only letters, digits, and underscores");
+                Http_Respond_Error(resp, 400, "Event id must contain only letters, digits, and underscores");
                 return;
             }
         }
 
         if (acap_event_is_system(id)) {
             cJSON_Delete(body);
-            ACAP_HTTP_Respond_Error(resp, 409, "Cannot overwrite a system event");
+            Http_Respond_Error(resp, 409, "Cannot overwrite a system event");
             return;
         }
 
-        cJSON* events = ACAP_FILE_Read(ACAP_USER_EVENTS_FILE);
+        cJSON* events = Files_Read(USER_EVENTS_FILE);
         if (!events) events = cJSON_CreateArray();
 
         /* Check for duplicate across both system and user events */
-        cJSON* system_evs = ACAP_FILE_Read(ACAP_EVENTS_FILE);
+        cJSON* system_evs = Files_Read(SYSTEM_EVENTS_FILE);
         if (system_evs) {
             cJSON* existing;
             cJSON_ArrayForEach(existing, system_evs) {
                 const char* eid = cJSON_GetStringValue(cJSON_GetObjectItem(existing, "id"));
                 if (eid && strcmp(eid, id) == 0) {
                     cJSON_Delete(system_evs); cJSON_Delete(events); cJSON_Delete(body);
-                    ACAP_HTTP_Respond_Error(resp, 409, "Event id already exists");
+                    Http_Respond_Error(resp, 409, "Event id already exists");
                     return;
                 }
             }
@@ -1056,7 +1061,7 @@ static void HTTP_AcapEvents(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req
                 const char* eid = cJSON_GetStringValue(cJSON_GetObjectItem(existing, "id"));
                 if (eid && strcmp(eid, id) == 0) {
                     cJSON_Delete(events); cJSON_Delete(body);
-                    ACAP_HTTP_Respond_Error(resp, 409, "Event id already exists");
+                    Http_Respond_Error(resp, 409, "Event id already exists");
                     return;
                 }
             }
@@ -1065,12 +1070,12 @@ static void HTTP_AcapEvents(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req
         cJSON* data_in = cJSON_GetObjectItem(body, "data");
         if (data_in && !cJSON_IsArray(data_in)) {
             cJSON_Delete(events); cJSON_Delete(body);
-            ACAP_HTTP_Respond_Error(resp, 400, "'data' must be an array of {\"name\",\"type\"}");
+            Http_Respond_Error(resp, 400, "'data' must be an array of {\"name\",\"type\"}");
             return;
         }
         if (cJSON_GetArraySize(data_in) > 10) {
             cJSON_Delete(events); cJSON_Delete(body);
-            ACAP_HTTP_Respond_Error(resp, 400, "An event can have at most 10 data fields");
+            Http_Respond_Error(resp, 400, "An event can have at most 10 data fields");
             return;
         }
         {
@@ -1087,7 +1092,7 @@ static void HTTP_AcapEvents(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req
                                         !strcasecmp(ftype, "double") || !strcasecmp(ftype, "bool"));
                 if (!name_ok || !type_ok) {
                     cJSON_Delete(events); cJSON_Delete(body);
-                    ACAP_HTTP_Respond_Error(resp, 400,
+                    Http_Respond_Error(resp, 400,
                         "Each data field needs a name (letters, digits, underscores; not 'state' or 'value') "
                         "and a type of string, int, double or bool");
                     return;
@@ -1117,42 +1122,42 @@ static void HTTP_AcapEvents(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req
         else
             cJSON_AddItemToObject(entry, "data", cJSON_CreateArray());
 
-        if (!ACAP_EVENTS_Add_Event_JSON(entry)) {
+        if (!AxEvents_Declare(entry)) {
             cJSON_Delete(entry);
             cJSON_Delete(events);
             cJSON_Delete(body);
-            ACAP_HTTP_Respond_Error(resp, 500, "Failed to register event with ACAP SDK");
+            Http_Respond_Error(resp, 500, "Failed to register event with ACAP SDK");
             return;
         }
 
         cJSON* response_entry = cJSON_Duplicate(entry, 1);
         cJSON_AddItemToArray(events, entry);
-        ACAP_FILE_Write(ACAP_USER_EVENTS_FILE, events);
+        Files_Write(USER_EVENTS_FILE, events);
         cJSON_Delete(events);
         cJSON_Delete(body);
 
-        ACAP_HTTP_Respond_JSON(resp, response_entry);
+        Http_Respond_JSON(resp, response_entry);
         cJSON_Delete(response_entry);
         return;
     }
 
     if (strcmp(method, "DELETE") == 0) {
-        char* id = ACAP_HTTP_Request_Param(req, "id");
+        char* id = Http_Param(req, "id");
         if (!id || !*id) {
             if (id) free(id);
-            ACAP_HTTP_Respond_Error(resp, 400, "Missing 'id' parameter");
+            Http_Respond_Error(resp, 400, "Missing 'id' parameter");
             return;
         }
         if (acap_event_is_system(id)) {
             free(id);
-            ACAP_HTTP_Respond_Error(resp, 403, "Cannot delete a system event");
+            Http_Respond_Error(resp, 403, "Cannot delete a system event");
             return;
         }
 
-        cJSON* events = ACAP_FILE_Read(ACAP_USER_EVENTS_FILE);
+        cJSON* events = Files_Read(USER_EVENTS_FILE);
         if (!events) {
             free(id);
-            ACAP_HTTP_Respond_Error(resp, 404, "Event not found");
+            Http_Respond_Error(resp, 404, "Event not found");
             return;
         }
 
@@ -1167,20 +1172,20 @@ static void HTTP_AcapEvents(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req
         if (!found) {
             free(id);
             cJSON_Delete(events);
-            ACAP_HTTP_Respond_Error(resp, 404, "Event not found");
+            Http_Respond_Error(resp, 404, "Event not found");
             return;
         }
 
         cJSON_DeleteItemFromArray(events, idx);
-        ACAP_EVENTS_Remove_Event(id);
-        ACAP_FILE_Write(ACAP_USER_EVENTS_FILE, events);
+        AxEvents_Undeclare(id);
+        Files_Write(USER_EVENTS_FILE, events);
         free(id);
         cJSON_Delete(events);
-        ACAP_HTTP_Respond_Text(resp, "OK");
+        Http_Respond_Text(resp, "OK");
         return;
     }
 
-    ACAP_HTTP_Respond_Error(resp, 405, "Method not allowed");
+    Http_Respond_Error(resp, 405, "Method not allowed");
 }
 
 /* When an entry last happened: a repeated system message counts from its
@@ -1216,7 +1221,7 @@ static cJSON* merge_newest_first(cJSON* a, cJSON* b, int limit) {
  *   ?system=1     rule and system entries, newest first
  *   ?system=only  system entries only
  *=====================================================*/
-static void HTTP_Events(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
+static void HTTP_Events(HttpResponse* resp, const HttpRequest* req) {
     const char* method = get_method(req);
 
     if (strcmp(method, "DELETE") == 0) {
@@ -1224,18 +1229,18 @@ static void HTTP_Events(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
         EventLog_Persist();
         cJSON* ok = cJSON_CreateObject();
         cJSON_AddBoolToObject(ok, "success", 1);
-        ACAP_HTTP_Respond_JSON(resp, ok);
+        Http_Respond_JSON(resp, ok);
         cJSON_Delete(ok);
         return;
     }
 
     int limit = 50;
-    char* limit_str = ACAP_HTTP_Request_Param(req, "limit");
+    char* limit_str = Http_Param(req, "limit");
     if (limit_str) { limit = atoi(limit_str); free(limit_str); }
     if (limit <= 0 || limit > EVENT_LOG_SIZE) limit = 50;
 
-    char* rule_id = ACAP_HTTP_Request_Param(req, "rule");
-    char* system = ACAP_HTTP_Request_Param(req, "system");
+    char* rule_id = Http_Param(req, "rule");
+    char* system = Http_Param(req, "system");
     int with_system = system && *system && strcmp(system, "0") != 0;
     int system_only = system && strcmp(system, "only") == 0;
     free(system);
@@ -1251,23 +1256,23 @@ static void HTTP_Events(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
     }
     if (rule_id) free(rule_id);
 
-    ACAP_HTTP_Respond_JSON(resp, result);
+    Http_Respond_JSON(resp, result);
     cJSON_Delete(result);
 }
 
 /*=====================================================
  * GET /local/acap_event_engine/engine
  *=====================================================*/
-static void HTTP_Status(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
+static void HTTP_Status(HttpResponse* resp, const HttpRequest* req) {
     (void)req;
     cJSON* obj = cJSON_CreateObject();
-    cJSON_AddNumberToObject(obj, "uptime",         ACAP_DEVICE_Uptime());
+    cJSON_AddNumberToObject(obj, "uptime",         Device_Uptime());
     cJSON_AddNumberToObject(obj, "rules_total",    RuleEngine_Count());
     cJSON_AddNumberToObject(obj, "rules_enabled",  RuleEngine_Count_Enabled());
     cJSON_AddNumberToObject(obj, "events_today",   EventLog_Count_Today());
     cJSON_AddNumberToObject(obj, "stream_clients", AlertStream_Client_Count());
     cJSON_AddBoolToObject(obj,   "stream_enabled", AlertStream_Is_Enabled());
-    cJSON_AddStringToObject(obj, "time",           ACAP_DEVICE_ISOTime());
+    cJSON_AddStringToObject(obj, "time",           Device_ISOTime());
     cJSON_AddStringToObject(obj, "engine_version", app_version());
 
     cJSON* mqtt_st = MQTT_Status();
@@ -1277,12 +1282,12 @@ static void HTTP_Status(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
 
     cJSON* dev = cJSON_AddObjectToObject(obj, "device");
     const char* dp;
-    dp = ACAP_DEVICE_Prop("serial");   cJSON_AddStringToObject(dev, "serial",   dp ? dp : "");
-    dp = ACAP_DEVICE_Prop("model");    cJSON_AddStringToObject(dev, "model",    dp ? dp : "");
-    dp = ACAP_DEVICE_Prop("IPv4");     cJSON_AddStringToObject(dev, "ip",       dp ? dp : "");
-    dp = ACAP_DEVICE_Prop("firmware"); cJSON_AddStringToObject(dev, "firmware", dp ? dp : "");
+    dp = Device_Prop("serial");   cJSON_AddStringToObject(dev, "serial",   dp ? dp : "");
+    dp = Device_Prop("model");    cJSON_AddStringToObject(dev, "model",    dp ? dp : "");
+    dp = Device_Prop("IPv4");     cJSON_AddStringToObject(dev, "ip",       dp ? dp : "");
+    dp = Device_Prop("firmware"); cJSON_AddStringToObject(dev, "firmware", dp ? dp : "");
 
-    ACAP_HTTP_Respond_JSON(resp, obj);
+    Http_Respond_JSON(resp, obj);
     cJSON_Delete(obj);
 }
 
@@ -1290,26 +1295,26 @@ static void HTTP_Status(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
  * GET /local/acap_event_engine/sparkplug
  * Edge node session state plus the declared metrics and their current values
  *=====================================================*/
-static void HTTP_Sparkplug(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
+static void HTTP_Sparkplug(HttpResponse* resp, const HttpRequest* req) {
     (void)req;
     cJSON* obj = Sparkplug_Status();
     cJSON_AddItemToObject(obj, "metrics", Sparkplug_Metrics());
-    ACAP_HTTP_Respond_JSON(resp, obj);
+    Http_Respond_JSON(resp, obj);
     cJSON_Delete(obj);
 }
 
-static void HTTP_GPS(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
+static void HTTP_GPS(HttpResponse* resp, const HttpRequest* req) {
     const char* method = get_method(req);
     if (!method) {
-        ACAP_HTTP_Respond_Error(resp, 400, "Invalid Request Method");
+        Http_Respond_Error(resp, 400, "Invalid Request Method");
         return;
     }
     if (strcmp(method, "GET") != 0) {
-        ACAP_HTTP_Respond_Error(resp, 405, "Method not allowed");
+        Http_Respond_Error(resp, 405, "Method not allowed");
         return;
     }
     cJSON* status = Gps_Status_JSON();
-    ACAP_HTTP_Respond_JSON(resp, status);
+    Http_Respond_JSON(resp, status);
     cJSON_Delete(status);
 }
 
@@ -1317,18 +1322,18 @@ static void HTTP_GPS(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
  * POST /local/acap_event_engine/fire
  * Manual rule fire or webhook dispatch
  *=====================================================*/
-static void HTTP_Fire(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
+static void HTTP_Fire(HttpResponse* resp, const HttpRequest* req) {
     const char* method = get_method(req);
 
     if (strcmp(method, "POST") != 0) {
-        ACAP_HTTP_Respond_Error(resp, 405, "POST required");
+        Http_Respond_Error(resp, 405, "POST required");
         return;
     }
 
     cJSON* body = get_body_json(req);
 
     /* Webhook mode: ?token=TOKEN or body.token */
-    char* token_param = ACAP_HTTP_Request_Param(req, "token");
+    char* token_param = Http_Param(req, "token");
     const char* token = token_param;
     if (!token && body) token = cJSON_GetStringValue(cJSON_GetObjectItem(body, "token"));
 
@@ -1336,7 +1341,7 @@ static void HTTP_Fire(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
         if (strlen(token) > 120) {
             if (token_param) free(token_param);
             if (body) cJSON_Delete(body);
-            ACAP_HTTP_Respond_Error(resp, 400, "Token too long (max 120 characters)");
+            Http_Respond_Error(resp, 400, "Token too long (max 120 characters)");
             return;
         }
         cJSON* payload = body ? cJSON_GetObjectItem(body, "payload") : NULL;
@@ -1345,7 +1350,7 @@ static void HTTP_Fire(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
         if (body) cJSON_Delete(body);
         cJSON* result = cJSON_CreateObject();
         cJSON_AddNumberToObject(result, "rules_fired", fired);
-        ACAP_HTTP_Respond_JSON(resp, result);
+        Http_Respond_JSON(resp, result);
         cJSON_Delete(result);
         return;
     }
@@ -1355,7 +1360,7 @@ static void HTTP_Fire(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
     const char* id = body ? cJSON_GetStringValue(cJSON_GetObjectItem(body, "id")) : NULL;
     if (!id) {
         if (body) cJSON_Delete(body);
-        ACAP_HTTP_Respond_Error(resp, 400, "Missing 'id' or 'token' in request");
+        Http_Respond_Error(resp, 400, "Missing 'id' or 'token' in request");
         return;
     }
 
@@ -1363,8 +1368,8 @@ static void HTTP_Fire(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
     int ok = RuleEngine_Fire(id, trigger_data);
     if (body) cJSON_Delete(body);
 
-    if (!ok) { ACAP_HTTP_Respond_Error(resp, 404, "Rule not found"); return; }
-    ACAP_HTTP_Respond_Text(resp, "OK");
+    if (!ok) { Http_Respond_Error(resp, 404, "Rule not found"); return; }
+    Http_Respond_Text(resp, "OK");
 }
 
 /*=====================================================
@@ -1475,13 +1480,13 @@ static char* rc_post_soap(const char* host, const char* user, const char* pass,
     return resp;
 }
 
-static void HTTP_RemoteCaps(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
+static void HTTP_RemoteCaps(HttpResponse* resp, const HttpRequest* req) {
     if (strcmp(get_method(req), "POST") != 0) {
-        ACAP_HTTP_Respond_Error(resp, 405, "POST required");
+        Http_Respond_Error(resp, 405, "POST required");
         return;
     }
     cJSON* body = get_body_json(req);
-    if (!body) { ACAP_HTTP_Respond_Error(resp, 400, "Invalid JSON"); return; }
+    if (!body) { Http_Respond_Error(resp, 400, "Invalid JSON"); return; }
 
     const char* host  = cJSON_GetStringValue(cJSON_GetObjectItem(body, "host"));
     const char* user  = cJSON_GetStringValue(cJSON_GetObjectItem(body, "user"));
@@ -1490,7 +1495,7 @@ static void HTTP_RemoteCaps(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req
 
     if (!host || !host[0] || !query || !query[0]) {
         cJSON_Delete(body);
-        ACAP_HTTP_Respond_Error(resp, 400, "Missing host or query");
+        Http_Respond_Error(resp, 400, "Missing host or query");
         return;
     }
     if (!user) user = "";
@@ -1637,7 +1642,7 @@ static void HTTP_RemoteCaps(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req
         if (!param_name || !param_name[0]) {
             cJSON_Delete(result);
             cJSON_Delete(body);
-            ACAP_HTTP_Respond_Error(resp, 400, "Missing param_name");
+            Http_Respond_Error(resp, 400, "Missing param_name");
             return;
         }
         char full_param[256];
@@ -1857,12 +1862,12 @@ static void HTTP_RemoteCaps(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req
     } else {
         cJSON_Delete(result);
         cJSON_Delete(body);
-        ACAP_HTTP_Respond_Error(resp, 400, "Unknown query type");
+        Http_Respond_Error(resp, 400, "Unknown query type");
         return;
     }
 
     cJSON_Delete(body);
-    ACAP_HTTP_Respond_JSON(resp, result);
+    Http_Respond_JSON(resp, result);
     cJSON_Delete(result);
 }
 
@@ -1871,22 +1876,22 @@ static void HTTP_RemoteCaps(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req
  * Returns list of configured AOA scenarios (id, name, type)
  * by proxying getConfiguration to objectanalytics/control.cgi
  *=====================================================*/
-static void HTTP_AOA(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
+static void HTTP_AOA(HttpResponse* resp, const HttpRequest* req) {
     (void)req;
     const char* body = "{\"apiVersion\":\"1.0\",\"method\":\"getConfiguration\"}";
     /* Only fills the editor's scenario list, so AOA being absent (404) or
      * stopped is not worth a log line every time the editor opens. */
     long code = 0;
-    char* raw = ACAP_VAPIX_Post_Path_Raw("/local/objectanalytics/control.cgi", body, &code);
+    char* raw = Vapix_Post_Path_Raw("/local/objectanalytics/control.cgi", body, &code);
     if (!raw || code < 200 || code >= 300) {
         free(raw);
-        ACAP_HTTP_Respond_JSON(resp, cJSON_CreateArray());
+        Http_Respond_JSON(resp, cJSON_CreateArray());
         return;
     }
     cJSON* root = cJSON_Parse(raw);
     free(raw);
     if (!root) {
-        ACAP_HTTP_Respond_Error(resp, 502, "Invalid AOA response");
+        Http_Respond_Error(resp, 502, "Invalid AOA response");
         return;
     }
 
@@ -1908,41 +1913,41 @@ static void HTTP_AOA(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
         }
     }
     cJSON_Delete(root);
-    ACAP_HTTP_Respond_JSON(resp, arr);
+    Http_Respond_JSON(resp, arr);
     cJSON_Delete(arr);
 }
 
 /*=====================================================
  * GET/POST/DELETE /local/acap_event_engine/variables
  *=====================================================*/
-static void HTTP_Variables(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
+static void HTTP_Variables(HttpResponse* resp, const HttpRequest* req) {
     const char* method = get_method(req);
 
     if (strcmp(method, "GET") == 0) {
-        char* detail = ACAP_HTTP_Request_Param(req, "detail");
+        char* detail = Http_Param(req, "detail");
         cJSON* vars = (detail && *detail && strcmp(detail, "0") != 0) ? Variables_List_Detail() : Variables_List();
         free(detail);
-        ACAP_HTTP_Respond_JSON(resp, vars);
+        Http_Respond_JSON(resp, vars);
         cJSON_Delete(vars);
 
     } else if (strcmp(method, "POST") == 0) {
         cJSON* body = get_body_json(req);
-        if (!body) { ACAP_HTTP_Respond_Error(resp, 400, "Invalid JSON"); return; }
+        if (!body) { Http_Respond_Error(resp, 400, "Invalid JSON"); return; }
         const char* name  = cJSON_GetStringValue(cJSON_GetObjectItem(body, "name"));
         const char* value = cJSON_GetStringValue(cJSON_GetObjectItem(body, "value"));
         cJSON* is_counter = cJSON_GetObjectItem(body, "is_counter");
         cJSON* persistent = cJSON_GetObjectItem(body, "persistent");
         cJSON* initial_j  = cJSON_GetObjectItem(body, "initial");
-        if (!name || !*name) { cJSON_Delete(body); ACAP_HTTP_Respond_Error(resp, 400, "Missing name"); return; }
+        if (!name || !*name) { cJSON_Delete(body); Http_Respond_Error(resp, 400, "Missing name"); return; }
         if (persistent && !cJSON_IsBool(persistent)) {
-            cJSON_Delete(body); ACAP_HTTP_Respond_Error(resp, 400, "'persistent' must be true or false"); return;
+            cJSON_Delete(body); Http_Respond_Error(resp, 400, "'persistent' must be true or false"); return;
         }
         char initial_buf[64];
         const char* initial = NULL;
         if (cJSON_IsString(initial_j)) initial = initial_j->valuestring;
         else if (cJSON_IsNumber(initial_j)) { snprintf(initial_buf, sizeof(initial_buf), "%g", initial_j->valuedouble); initial = initial_buf; }
         else if (initial_j && !cJSON_IsNull(initial_j)) {
-            cJSON_Delete(body); ACAP_HTTP_Respond_Error(resp, 400, "'initial' must be a string or number"); return;
+            cJSON_Delete(body); Http_Respond_Error(resp, 400, "'initial' must be a string or number"); return;
         }
         /* Options first, so a new variable created with a value keeps that value. */
         if (persistent || initial)
@@ -1954,21 +1959,21 @@ static void HTTP_Variables(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req)
             Variables_Set(name, value);
         }
         cJSON_Delete(body);
-        ACAP_HTTP_Respond_Text(resp, "OK");
+        Http_Respond_Text(resp, "OK");
 
     } else if (strcmp(method, "DELETE") == 0) {
-        char* name = ACAP_HTTP_Request_Param(req, "name");
+        char* name = Http_Param(req, "name");
         if (!name || !*name) {
             if (name) free(name);
-            ACAP_HTTP_Respond_Error(resp, 400, "Missing name parameter");
+            Http_Respond_Error(resp, 400, "Missing name parameter");
             return;
         }
         Variables_Delete(name);
         free(name);
-        ACAP_HTTP_Respond_Text(resp, "OK");
+        Http_Respond_Text(resp, "OK");
 
     } else {
-        ACAP_HTTP_Respond_Error(resp, 405, "Method not allowed");
+        Http_Respond_Error(resp, 405, "Method not allowed");
     }
 }
 
@@ -2013,7 +2018,7 @@ static cJSON* profile_users(const char* name) {
     }
     cJSON_Delete(list);
 
-    cJSON* settings = ACAP_Get_Config("settings");
+    cJSON* settings = Settings_Get();
     static const struct { const char* key; const char* label; } svc[] = {
         { "mqtt", "MQTT broker settings" }, { "smtp", "Email (SMTP) settings" },
     };
@@ -2040,12 +2045,7 @@ static gboolean check_certificate_expiry(gpointer user_data) {
     return G_SOURCE_CONTINUE;
 }
 
-static void wipe_request_body(const ACAP_HTTP_Request req) {
-    char* raw = (char*)ACAP_HTTP_Get_Body(req);
-    if (raw) explicit_bzero(raw, ACAP_HTTP_Get_Body_Length(req));
-}
-
-static void HTTP_Certs(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
+static void HTTP_Certs(HttpResponse* resp, const HttpRequest* req) {
     const char* method = get_method(req);
 
     if (strcmp(method, "GET") == 0) {
@@ -2055,16 +2055,14 @@ static void HTTP_Certs(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
             const char* name = cJSON_GetStringValue(cJSON_GetObjectItem(p, "name"));
             cJSON_AddItemToObject(p, "used_by", profile_users(name ? name : ""));
         }
-        ACAP_HTTP_Respond_JSON(resp, list);
+        Http_Respond_JSON(resp, list);
         cJSON_Delete(list);
 
     } else if (strcmp(method, "POST") == 0) {
         cJSON* body = get_body_json(req);
         if (!body) {
-            wipe_request_body(req);
-            ACAP_HTTP_Respond_Error(resp, 400, ACAP_HTTP_Get_Content_Length(req) >= ACAP_MAX_BUFFER_SIZE
-                ? "Request too large: certificates and key together must be under 64 KB"
-                : "Invalid JSON");
+            Http_Wipe_Body(req);
+            Http_Respond_Error(resp, 400, "Invalid JSON");
             return;
         }
         char err[256] = "";
@@ -2075,10 +2073,10 @@ static void HTTP_Certs(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
         cJSON_ArrayForEach(item, body)
             if (cJSON_IsString(item) && item->string && strcmp(item->string, "name") != 0)
                 explicit_bzero(item->valuestring, strlen(item->valuestring));
-        wipe_request_body(req);
+        Http_Wipe_Body(req);
         if (!ok) {
             cJSON_Delete(body);
-            ACAP_HTTP_Respond_Error(resp, 400, err);
+            Http_Respond_Error(resp, 400, err);
             return;
         }
         const char* name = cJSON_GetStringValue(cJSON_GetObjectItem(body, "name"));
@@ -2087,22 +2085,22 @@ static void HTTP_Certs(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
         cJSON* saved = Certs_Get(name);
         cJSON_Delete(body);
         if (saved) {
-            ACAP_HTTP_Respond_JSON(resp, saved);
+            Http_Respond_JSON(resp, saved);
             cJSON_Delete(saved);
         } else {
-            ACAP_HTTP_Respond_Text(resp, "OK");
+            Http_Respond_Text(resp, "OK");
         }
 
     } else if (strcmp(method, "DELETE") == 0) {
-        char* name = ACAP_HTTP_Request_Param(req, "name");
+        char* name = Http_Param(req, "name");
         if (!name || !*name) {
             free(name);
-            ACAP_HTTP_Respond_Error(resp, 400, "Missing name parameter");
+            Http_Respond_Error(resp, 400, "Missing name parameter");
             return;
         }
         if (!Certs_Exists(name)) {
             free(name);
-            ACAP_HTTP_Respond_Error(resp, 404, "No such TLS profile");
+            Http_Respond_Error(resp, 404, "No such TLS profile");
             return;
         }
         cJSON* users = profile_users(name);
@@ -2123,17 +2121,17 @@ static void HTTP_Certs(ACAP_HTTP_Response resp, const ACAP_HTTP_Request req) {
                 snprintf(msg + off, sizeof(msg) - off, ". Choose another profile there first.");
             cJSON_Delete(users);
             free(name);
-            ACAP_HTTP_Respond_Error(resp, 409, msg);
+            Http_Respond_Error(resp, 409, msg);
             return;
         }
         cJSON_Delete(users);
         Certs_Delete(name);
         EventLog_System("certs", "info", "TLS profile '%s' deleted", name);
         free(name);
-        ACAP_HTTP_Respond_Text(resp, "OK");
+        Http_Respond_Text(resp, "OK");
 
     } else {
-        ACAP_HTTP_Respond_Error(resp, 405, "Method not allowed");
+        Http_Respond_Error(resp, 405, "Method not allowed");
     }
 }
 
@@ -2170,22 +2168,25 @@ int main(void) {
         g_source_unref(sig);
     }
 
-    cJSON* settings = ACAP_Init(APP_PACKAGE, Settings_Updated);
-    if (!settings) {
-        LOG_WARN("ACAP_Init failed");
-        return EXIT_FAILURE;
-    }
+    Files_Init(APP_PACKAGE);
 
     /* Before anything else can log a warning, so this boot's entries follow
      * the saved ones. */
     EventLog_Init();
     EventLog_Load();
-    ACAP_Set_Warning_Hook(acap_warning_to_log);
+
+    manifest = Files_Read("manifest.json");
     EventLog_System("engine", "info", "Event Engine %s started", app_version());
+
+    Vapix_Init();
+    Device_Init(APP_PACKAGE);
+    const char* app_name = manifest_setup("appName");
+    AxEvents_Init(app_name ? app_name : APP_PACKAGE, manifest_setup("friendlyName"));
+    cJSON* settings = Settings_Init(on_settings_changed);
 
     {
         char tls_dir[512];
-        snprintf(tls_dir, sizeof(tls_dir), "%slocaldata/tls", ACAP_FILE_AppPath());
+        snprintf(tls_dir, sizeof(tls_dir), "%slocaldata/tls", Files_AppPath());
         Certs_Init(tls_dir);
         check_certificate_expiry(NULL);
         g_timeout_add_seconds(12 * 3600, check_certificate_expiry, NULL);
@@ -2194,7 +2195,7 @@ int main(void) {
     cJSON* eng_cfg = cJSON_GetObjectItem(settings, "engine");
     if (eng_cfg) apply_proxy_config(eng_cfg);
 
-    ACAP_EVENTS_SetCallback(Event_Callback);
+    AxEvents_Set_Callback(Event_Callback);
 
     Variables_Init();
     {
@@ -2218,7 +2219,7 @@ int main(void) {
 
     Sparkplug_Configure(cJSON_GetObjectItem(settings, "sparkplug"));
 
-    ACAP_Set_Settings_Secrets_Hook(settings_secrets_hook);
+    Settings_Set_Secrets_Hook(settings_secrets_hook);
     scrub_saved_settings(settings);
 
     RuleEngine_Init();
@@ -2228,42 +2229,41 @@ int main(void) {
 
     /* Re-register any user-created ACAP events saved in localdata */
     {
-        cJSON* user_evs = ACAP_FILE_Read(ACAP_USER_EVENTS_FILE);
+        cJSON* user_evs = Files_Read(USER_EVENTS_FILE);
         if (user_evs) {
             cJSON* ev;
-            cJSON_ArrayForEach(ev, user_evs) ACAP_EVENTS_Add_Event_JSON(ev);
+            cJSON_ArrayForEach(ev, user_evs) AxEvents_Declare(ev);
             cJSON_Delete(user_evs);
         }
     }
 
-    ACAP_STATUS_SetString("app", "status", "Running");
-    ACAP_STATUS_SetNumber("app", "rules",  RuleEngine_Count());
-
-    /* ACAP_Init() already owns "app", "settings" and "status" (re-registering
-     * is silently dropped), so our status endpoint is "engine". */
-    ACAP_HTTP_Node("engine",    HTTP_Status);
-    ACAP_HTTP_Node("rules",     HTTP_Rules);
-    ACAP_HTTP_Node("triggers",  HTTP_Triggers);
-    ACAP_HTTP_Node("actions",   HTTP_Actions);
-    ACAP_HTTP_Node("acapevents", HTTP_AcapEvents);
-    ACAP_HTTP_Node("events",    HTTP_Events);
-    ACAP_HTTP_Node("fire",      HTTP_Fire);
-    ACAP_HTTP_Node("variables", HTTP_Variables);
-    ACAP_HTTP_Node("aoa",        HTTP_AOA);
-    ACAP_HTTP_Node("remote-caps", HTTP_RemoteCaps);
-    ACAP_HTTP_Node("sparkplug",  HTTP_Sparkplug);
-    ACAP_HTTP_Node("gps",        HTTP_GPS);
-    ACAP_HTTP_Node("certs",      HTTP_Certs);
+    /* "settings" is served by settings.c. */
+    Http_Node("engine",    HTTP_Status);
+    Http_Node("rules",     HTTP_Rules);
+    Http_Node("triggers",  HTTP_Triggers);
+    Http_Node("actions",   HTTP_Actions);
+    Http_Node("acapevents", HTTP_AcapEvents);
+    Http_Node("events",    HTTP_Events);
+    Http_Node("fire",      HTTP_Fire);
+    Http_Node("variables", HTTP_Variables);
+    Http_Node("aoa",        HTTP_AOA);
+    Http_Node("remote-caps", HTTP_RemoteCaps);
+    Http_Node("sparkplug",  HTTP_Sparkplug);
+    Http_Node("gps",        HTTP_GPS);
+    Http_Node("certs",      HTTP_Certs);
+    Http_Start(APP_PACKAGE, HTTP_PORT);
 
     g_timeout_add_seconds(1, Engine_Tick, NULL);
 
-    ACAP_EVENTS_Fire_State("EngineReady", 1);
+    AxEvents_Fire_State("EngineReady", 1);
 
     LOG("Event Engine running — %d rules loaded", RuleEngine_Count());
     g_main_loop_run(main_loop);
 
     LOG("Shutting down %s", APP_PACKAGE);
-    ACAP_EVENTS_Fire_State("EngineReady", 0);
+    /* First, so no request runs against the modules being stopped. */
+    Http_Stop();
+    AxEvents_Fire_State("EngineReady", 0);
     Actions_IoFlash_Stop_All();
     Actions_Overlay_Cleanup();
     AlertStream_Cleanup();
@@ -2273,7 +2273,8 @@ int main(void) {
     MQTT_Cleanup();
     EventLog_Cleanup();
     Variables_Cleanup();
-    ACAP_Cleanup();
+    AxEvents_Cleanup();
+    cJSON_Delete(manifest);
     g_main_loop_unref(main_loop);
     closelog();
     return EXIT_SUCCESS;

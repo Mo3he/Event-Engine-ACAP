@@ -5,6 +5,7 @@
 #include <time.h>
 #include <errno.h>
 #include <math.h>
+#include <glib.h>
 
 #include "event_log.h"
 #include "triggers.h"
@@ -15,7 +16,8 @@
 #include "modbus_codec.h"
 #include "modbus_pool.h"
 #include "gps.h"
-#include "../ACAP.h"
+#include "../vapix.h"
+#include "../axevents.h"
 
 /* Simple MQTT topic filter matching (supports + and #) */
 static int mqtt_topic_matches(const char* filter, const char* topic) {
@@ -253,7 +255,7 @@ static cJSON* io_input_default_topics(cJSON* trig) {
 static int event_topic_matches(Subscription* s, cJSON* event) {
     if (!s->topic_filter) return 1; /* no filter = match all */
 
-    /* ACAP_EVENTS_Parse flattens topic levels into one "event" path (e.g.
+    /* axevents.c flattens topic levels into one "event" path (e.g.
      * "VideoSource/Thermometry/TemperatureDetection") and drops namespaces,
      * so rebuild that path from the filter's local names and compare. */
     cJSON* event_path = cJSON_GetObjectItem(event, "event");
@@ -266,7 +268,7 @@ static int event_topic_matches(Subscription* s, cJSON* event) {
         cJSON* t = cJSON_GetObjectItem(s->topic_filter, keys[i]);
         if (!t || !t->child || !t->child->valuestring || !t->child->valuestring[0]) continue;
         if (pos > 0 && pos < (int)sizeof(expected) - 1) expected[pos++] = '/';
-        /* Mirror ACAP_EVENTS_Parse: topic0 "CameraApplicationPlatform" is encoded as "acap" */
+        /* As axevents.c does: topic0 "CameraApplicationPlatform" is encoded as "acap" */
         const char* val = (i == 0 && strcmp(t->child->valuestring, "CameraApplicationPlatform") == 0)
                           ? "acap" : t->child->valuestring;
         while (*val && pos < (int)sizeof(expected) - 1) expected[pos++] = *val++;
@@ -315,7 +317,7 @@ void Triggers_Cleanup(void) {
     }
     for (int i = 0; i < sub_count; i++) {
         if (subs[i].acap_subscription_id > 0)
-            ACAP_EVENTS_Unsubscribe(subs[i].acap_subscription_id);
+            AxEvents_Unsubscribe(subs[i].acap_subscription_id);
         free_sub(&subs[i]);
     }
     sub_count = 0;
@@ -331,7 +333,7 @@ void Triggers_Unsubscribe_Rule(const char* rule_id) {
     while (i < sub_count) {
         if (strcmp(subs[i].rule_id, rule_id) == 0) {
             if (subs[i].acap_subscription_id > 0)
-                ACAP_EVENTS_Unsubscribe(subs[i].acap_subscription_id);
+                AxEvents_Unsubscribe(subs[i].acap_subscription_id);
             if (subs[i].type == TRIG_MQTT_MESSAGE && subs[i].mqtt_topic_filter[0])
                 MQTT_Unsubscribe(subs[i].mqtt_topic_filter);
             free_sub(&subs[i]);
@@ -504,7 +506,7 @@ int Triggers_Subscribe_Rule(const char* rule_id, cJSON* triggers_array) {
             /* Subscribe to VAPIX events */
             if (strcmp(type, "vapix_event") == 0 || strcmp(type, "io_input") == 0) {
                 cJSON* decl = build_subscription_decl(rule_id, idx, topic_src);
-                int sub_id = ACAP_EVENTS_Subscribe(decl, NULL);
+                int sub_id = AxEvents_Subscribe(decl, NULL);
                 cJSON_Delete(decl);
                 s->acap_subscription_id = sub_id;
                 if (!sub_id) LOG_WARN("VAPIX subscribe failed for rule %s trigger %d", rule_id, idx);
@@ -578,7 +580,7 @@ int Triggers_Subscribe_Rule(const char* rule_id, cJSON* triggers_array) {
             cJSON_AddItemToObject(decl, "topic0", cJSON_Duplicate(t0, 1));
             cJSON_AddItemToObject(decl, "topic1", cJSON_Duplicate(t1, 1));
             cJSON_AddItemToObject(decl, "topic2", cJSON_Duplicate(t2, 1));
-            int sub_id = ACAP_EVENTS_Subscribe(decl, NULL);
+            int sub_id = AxEvents_Subscribe(decl, NULL);
             cJSON_Delete(decl);
             s->acap_subscription_id = sub_id;
             if (!sub_id) LOG_WARN("AOA subscribe failed for rule %s scenario %d", rule_id, s->aoa_scenario_id);
@@ -726,7 +728,7 @@ static gint64 now_ms(void) {
 static int io_read_port(int port) {
     char req[64];
     snprintf(req, sizeof(req), "io/port.cgi?checkactive=%d", port);
-    char* resp = ACAP_VAPIX_Get(req);
+    char* resp = Vapix_Get(req);
     if (!resp) return -1;
     char key[24];
     snprintf(key, sizeof(key), "port%d=", port);
@@ -1507,7 +1509,7 @@ void Triggers_Subscribe_Passive(const char* rule_id, int action_idx, cJSON* acti
         cJSON* t = cJSON_GetObjectItem(action_cfg, tkeys[k]);
         if (t) cJSON_AddItemToObject(decl, tkeys[k], cJSON_Duplicate(t, 1));
     }
-    int sub_id = ACAP_EVENTS_Subscribe(decl, NULL);
+    int sub_id = AxEvents_Subscribe(decl, NULL);
     cJSON_Delete(decl);
     s->acap_subscription_id = sub_id;
     if (!sub_id) LOG_WARN("passive subscribe failed for rule %s action %d", rule_id, action_idx);

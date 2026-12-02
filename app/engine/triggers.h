@@ -12,8 +12,8 @@ extern "C" {
  * Trigger subscription manager: routes events, webhooks, schedules, MQTT and
  * Sparkplug commands, Modbus polls and rule chaining to the rule engine.
  *
- * ACAP_EVENTS_Subscribe/Unsubscribe MUST run on the GMainLoop thread, not the
- * FastCGI thread; rule_engine.c defers subscription work to the main loop
+ * AxEvents_Subscribe/Unsubscribe MUST run on the GMainLoop thread, not the
+ * HTTP thread; rule_engine.c defers subscription work to the main loop
  * (g_idle_add_full at default priority).
  *
  * Trigger types: vapix_event, io_input, http_webhook, schedule,

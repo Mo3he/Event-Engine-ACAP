@@ -21,7 +21,11 @@
 #include "modbus_codec.h"
 #include "modbus_pool.h"
 #include "certs.h"
-#include "../ACAP.h"
+#include "../files.h"
+#include "../device.h"
+#include "../vapix.h"
+#include "../axevents.h"
+#include "../settings.h"
 
 #define LOG(fmt, args...)      syslog(LOG_INFO,    "actions: " fmt, ## args)
 #define LOG_WARN(fmt, args...) EventLog_Syslog(LOG_WARNING, "actions", fmt, ## args)
@@ -176,7 +180,7 @@ static void while_active_undo(WhileActiveEntry* e) {
         char* body = cJSON_PrintUnformatted(req); cJSON_Delete(req);
         char* resp = is_remote
             ? remote_vapix_post(e->remote_host, e->remote_user, e->remote_pass, "siren_and_light.cgi", body)
-            : ACAP_VAPIX_Post("siren_and_light.cgi", body);
+            : Vapix_Post("siren_and_light.cgi", body);
         free(body); if (resp) free(resp);
         LOG("while_active: stopped siren '%s' for rule %s", e->siren_profile, e->rule_id);
     } else if (strcmp(e->atype, "recording") == 0) {
@@ -200,7 +204,7 @@ static void while_active_undo(WhileActiveEntry* e) {
         char* resp = is_remote
             ? remote_vapix_post(e->remote_host, e->remote_user, e->remote_pass,
                                 "io/portmanagement.cgi", body)
-            : ACAP_VAPIX_Post("io/portmanagement.cgi", body);
+            : Vapix_Post("io/portmanagement.cgi", body);
         if (resp) free(resp);
         LOG("while_active: restored I/O output(s) from port %d for rule %s", e->io_port, e->rule_id);
     } else if (strcmp(e->atype, "io_flash") == 0) {
@@ -210,7 +214,7 @@ static void while_active_undo(WhileActiveEntry* e) {
         char* resp = is_remote
             ? remote_vapix_post_path(e->remote_host, e->remote_user, e->remote_pass,
                                      "/config/rest/speaker-display-notification/v1/stop", "{\"data\":{}}")
-            : ACAP_VAPIX_Post_Path("/config/rest/speaker-display-notification/v1/stop", "{\"data\":{}}");
+            : Vapix_Post_Path("/config/rest/speaker-display-notification/v1/stop", "{\"data\":{}}");
         if (resp) free(resp);
         LOG("while_active: stopped speaker display for rule %s", e->rule_id);
     } else if (strcmp(e->atype, "audio_clip") == 0) {
@@ -222,7 +226,7 @@ static void while_active_undo(WhileActiveEntry* e) {
             snprintf(req, sizeof(req), "mediaclip.cgi?action=stop&clip=%s", e->clip_name);
         char* resp = is_remote
             ? remote_vapix_get(e->remote_host, e->remote_user, e->remote_pass, req)
-            : ACAP_VAPIX_Get(req);
+            : Vapix_Get(req);
         if (resp) free(resp);
         LOG("while_active: stopped audio clip '%s' for rule %s", e->clip_name, e->rule_id);
     }
@@ -385,17 +389,17 @@ static char* expand_template_impl(const char* tmpl, cJSON* trigger_data, int esc
             char* dyn_replacement = NULL; /* malloc'd; freed after copying */
 
             if (strcmp(key, "timestamp") == 0) {
-                replacement = ACAP_DEVICE_ISOTime();
+                replacement = Device_ISOTime();
             } else if (strcmp(key, "date") == 0) {
-                replacement = ACAP_DEVICE_Date();
+                replacement = Device_Date();
             } else if (strcmp(key, "time") == 0) {
-                replacement = ACAP_DEVICE_Time();
+                replacement = Device_Time();
             } else if (strcmp(key, "camera.name") == 0) {
-                replacement = ACAP_DEVICE_Prop("model");
+                replacement = Device_Prop("model");
             } else if (strcmp(key, "camera.serial") == 0) {
-                replacement = ACAP_DEVICE_Prop("serial");
+                replacement = Device_Prop("serial");
             } else if (strcmp(key, "camera.ip") == 0) {
-                replacement = ACAP_DEVICE_Prop("IPv4");
+                replacement = Device_Prop("IPv4");
             } else if (strncmp(key, "trigger.", 8) == 0 && trigger_data) {
                 cJSON* v = cJSON_GetObjectItem(trigger_data, key + 8);
                 if (v) {
@@ -621,7 +625,7 @@ static char* capture_snapshot_jpeg_warm_channel(int channel, size_t* out_len) {
         snprintf(endpoint, sizeof(endpoint), "jpg/image.cgi?camera=%d&_=%lld", channel,
                  (long long)(g_get_real_time() + i));
         size_t snap_len = 0;
-        char* snap = ACAP_VAPIX_GetBinary(endpoint, &snap_len);
+        char* snap = Vapix_Get_Binary(endpoint, &snap_len);
         if (snap && snap_len > 0) {
             if (!best || snap_len > best_len) {
                 free(best);
@@ -643,7 +647,7 @@ static char* capture_snapshot_jpeg_warm_channel(int channel, size_t* out_len) {
             snprintf(endpoint, sizeof(endpoint), "jpg/image.cgi?_=%lld",
                      (long long)(g_get_real_time() + i));
             size_t snap_len = 0;
-            char* snap = ACAP_VAPIX_GetBinary(endpoint, &snap_len);
+            char* snap = Vapix_Get_Binary(endpoint, &snap_len);
             if (snap && snap_len > 0) {
                 if (!best || snap_len > best_len) {
                     free(best);
@@ -709,7 +713,7 @@ static char* alpv_try_image_base64(const char* car_id, int* status) {
     char needle[96];
     snprintf(needle, sizeof(needle), "<CAR_ID>%s</CAR_ID>", car_id);
 
-    char* xml = ACAP_VAPIX_Get_Path("/local/fflprapp/events.cgi?limit=30");
+    char* xml = Vapix_Get_Path("/local/fflprapp/events.cgi?limit=30");
     if (!xml) { *status = -1; return NULL; }
 
     char* hit = strstr(xml, needle);
@@ -733,7 +737,7 @@ static char* alpv_try_image_base64(const char* car_id, int* status) {
     free(xml);
 
     size_t len = 0;
-    char* img = ACAP_VAPIX_GetBinary_Path(path, &len);
+    char* img = Vapix_Get_Binary_Path(path, &len);
     if (!img || len == 0) {
         free(img);
         LOG_WARN("alpv image: could not fetch %s", path);
@@ -1244,31 +1248,31 @@ static cJSON* remote_pullpoint_query(const char* host, const char* user,
     ({ char _hb[192]; const char*_u,*_p; \
        get_remote_target((cfg),_hb,sizeof(_hb),&_u,&_p) \
          ? remote_vapix_post(_hb,_u,_p,(cgi),(body)) \
-         : ACAP_VAPIX_Post((cgi),(body)); })
+         : Vapix_Post((cgi),(body)); })
 
 #define VAPIX_GET(cfg, req) \
     ({ char _hb[192]; const char*_u,*_p; \
        get_remote_target((cfg),_hb,sizeof(_hb),&_u,&_p) \
          ? remote_vapix_get(_hb,_u,_p,(req)) \
-         : ACAP_VAPIX_Get((req)); })
+         : Vapix_Get((req)); })
 
 #define VAPIX_POST_PATH(cfg, path, body) \
     ({ char _hb[192]; const char*_u,*_p; \
        get_remote_target((cfg),_hb,sizeof(_hb),&_u,&_p) \
          ? remote_vapix_post_path(_hb,_u,_p,(path),(body)) \
-         : ACAP_VAPIX_Post_Path((path),(body)); })
+         : Vapix_Post_Path((path),(body)); })
 
 #define VAPIX_GET_PATH(cfg, path) \
     ({ char _hb[192]; const char*_u,*_p; \
        get_remote_target((cfg),_hb,sizeof(_hb),&_u,&_p) \
          ? remote_vapix_get_path(_hb,_u,_p,(path)) \
-         : ACAP_VAPIX_Get_Path((path)); })
+         : Vapix_Get_Path((path)); })
 
 #define VAPIX_PUT_PATH(cfg, path, body) \
     ({ char _hb[192]; const char*_u,*_p; \
        get_remote_target((cfg),_hb,sizeof(_hb),&_u,&_p) \
          ? remote_vapix_put_path(_hb,_u,_p,(path),(body)) \
-         : ACAP_VAPIX_Put_Path((path),(body)); })
+         : Vapix_Put_Path((path),(body)); })
 
 /* Did the VAPIX request this action just made (same thread) succeed? Checks
  * the HTTP status (no answer, wrong password, missing API), a JSON "error"
@@ -1277,7 +1281,7 @@ static cJSON* remote_pullpoint_query(const char* host, const char* user,
 static int vapix_ok(cJSON* cfg, const char* what, const char* resp) {
     const char* host = cJSON_GetStringValue(cJSON_GetObjectItem(cfg, "remote_host"));
     int remote = host && host[0];
-    long http = remote ? (remote_last.res == CURLE_OK ? remote_last.http : -1) : ACAP_VAPIX_Last_HTTP();
+    long http = remote ? (remote_last.res == CURLE_OK ? remote_last.http : -1) : Vapix_Last_HTTP();
     const char* on = remote ? " on " : "";
     if (!remote) host = "";
     char why[CURL_ERROR_SIZE + 64];
@@ -1491,7 +1495,7 @@ static int recording_host_uses_continuous(const char* host, const char* user, co
 
     const char* req = "param.cgi?action=list&group=Properties.LocalStorage.ContinuousRecording";
     char* resp = is_remote ? remote_vapix_get(host, user ? user : "", pass ? pass : "", req)
-                           : ACAP_VAPIX_Get(req);
+                           : Vapix_Get(req);
     int yes = 0;
     if (resp) {
         char* p = strstr(resp, "ContinuousRecording=");
@@ -1531,7 +1535,7 @@ static void recording_stop_id(const char* host, const char* user, const char* pa
     else
         snprintf(req, sizeof(req), "record/stop.cgi?recordingid=%s", id);
     char* r = (host && host[0]) ? remote_vapix_get(host, user ? user : "", pass ? pass : "", req)
-                                : ACAP_VAPIX_Get(req);
+                                : Vapix_Get(req);
     if (r) free(r);
 }
 
@@ -1542,7 +1546,7 @@ static int continuous_remove_ours(const char* host, const char* user, const char
     int is_remote = (host && host[0]);
     char* list = is_remote
         ? remote_vapix_get(host, user ? user : "", pass ? pass : "", "record/continuous/listconfiguration.cgi")
-        : ACAP_VAPIX_Get("record/continuous/listconfiguration.cgi");
+        : Vapix_Get("record/continuous/listconfiguration.cgi");
     if (!list) return 0;
 
     int removed = 0;
@@ -1567,7 +1571,7 @@ static int continuous_remove_ours(const char* host, const char* user, const char
             char req[128];
             snprintf(req, sizeof(req), "record/continuous/removeconfiguration.cgi?profile=%s", prof);
             char* r = is_remote ? remote_vapix_get(host, user ? user : "", pass ? pass : "", req)
-                                : ACAP_VAPIX_Get(req);
+                                : Vapix_Get(req);
             if (r) { free(r); removed++; }
             active_recording_remove_by_id(prof);
             LOG("recording: removed continuous profile %s", prof);
@@ -1598,7 +1602,7 @@ static int stop_active_recordings_from_xml(const char* xml,
             snprintf(req, sizeof(req), "record/stop.cgi?recordingid=%s", rid);
             char* sr = (remote_host && remote_host[0])
                 ? remote_vapix_get(remote_host, remote_user, remote_pass, req)
-                : ACAP_VAPIX_Get(req);
+                : Vapix_Get(req);
             if (sr) { free(sr); stopped++; }
             LOG("recording: stopped active recording %s", rid);
             active_recording_remove_by_id(rid);
@@ -1766,7 +1770,7 @@ static void action_recording(const char* rule_id, cJSON* cfg) {
                      "record/list.cgi?recordingid=all&startstoptime=yes");
             char* list_resp = host
                 ? remote_vapix_get(host, _ru ? _ru : "", _rp ? _rp : "", list_req)
-                : ACAP_VAPIX_Get(list_req);
+                : Vapix_Get(list_req);
             if (list_resp) {
                 stopped = stop_active_recordings_from_xml(list_resp, host,
                                                           _ru ? _ru : "", _rp ? _rp : "");
@@ -1836,7 +1840,7 @@ static int         overlay_dirty = 0;
 
 static char* overlay_post(const OverlaySlot* s, const char* body) {
     return s->host[0] ? remote_vapix_post(s->host, s->user, s->pass, OVERLAY_CGI, body)
-                      : ACAP_VAPIX_Post(OVERLAY_CGI, body);
+                      : Vapix_Post(OVERLAY_CGI, body);
 }
 
 /* 1 = the slot's identity still shows our text, 0 = it is gone or belongs to
@@ -1987,7 +1991,7 @@ static void overlay_save_locked(void) {
         if (s->pos[0]) cJSON_AddStringToObject(o, "pos", s->pos);
         cJSON_AddItemToArray(arr, o);
     }
-    ACAP_FILE_Write(OVERLAY_STATE_FILE, arr);
+    Files_Write(OVERLAY_STATE_FILE, arr);
     cJSON_Delete(arr);
     overlay_dirty = 0;
 }
@@ -2156,7 +2160,7 @@ static void overlay_init(void) {
     }
     /* Local leftovers go before any rule can fire, so a fresh overlay with the
      * same text is never taken for a stale one. */
-    cJSON* saved = ACAP_FILE_Read(OVERLAY_STATE_FILE);
+    cJSON* saved = Files_Read(OVERLAY_STATE_FILE);
     cJSON* remote = cJSON_CreateArray();
     int kept = 0;
     cJSON* o;
@@ -2447,7 +2451,7 @@ static void action_ptz_preset(cJSON* cfg) {
  * lights them all at once. A run ends when its flash count or time limit is
  * reached or, with neither set, when its rule is disabled, edited or deleted;
  * every port is left inactive when it ends. Each run is driven by its own
- * worker thread; runs are started from the main loop or the FastCGI thread
+ * worker thread; runs are started from the main loop or the HTTP thread
  * (manual fire / Test) and stopped from either, so the run table is guarded
  * by io_flash_lock. */
 #define IO_FLASH_MAX_RUNS  16
@@ -2526,7 +2530,7 @@ static int io_flash_apply(const IoFlashSnap* r, int lit_idx) {
     if (n < sizeof(body)) snprintf(body + n, sizeof(body) - n, "]}}");
     char* resp = r->host[0]
         ? remote_vapix_post(r->host, r->user, r->pass, "io/portmanagement.cgi", body)
-        : ACAP_VAPIX_Post("io/portmanagement.cgi", body);
+        : Vapix_Post("io/portmanagement.cgi", body);
     int ok = resp && !strstr(resp, "\"error\"");
     if (resp) free(resp);
     return ok;
@@ -2953,7 +2957,7 @@ static void io_output_post_restore(const char* host, const char* user, const cha
     io_output_body(body, sizeof(body), restore, n);
     char* resp = host[0]
         ? remote_vapix_post(host, user, pass, "io/portmanagement.cgi", body)
-        : ACAP_VAPIX_Post("io/portmanagement.cgi", body);
+        : Vapix_Post("io/portmanagement.cgi", body);
     if (resp) free(resp);
 }
 
@@ -3161,7 +3165,7 @@ static void action_io_output(const char* rule_id, cJSON* cfg) {
 /* Resolve a clip name to its numeric MediaClip ID (firmware 12.x+ requires
  * clip=<int>). Returns -1 if not found so callers can fall back to the name. */
 static int resolve_clip_id(const char* clip_name) {
-    char* resp = ACAP_VAPIX_Get("param.cgi?action=list&group=MediaClip");
+    char* resp = Vapix_Get("param.cgi?action=list&group=MediaClip");
     if (!resp) return -1;
     /* Parse lines like: root.MediaClip.M40.Name=Alarm */
     int found_id = -1;
@@ -3363,7 +3367,7 @@ static void action_fire_vapix_event(cJSON* cfg, cJSON* trigger_data) {
     if (!id || !*id) { LOG_ACTION_ERR("fire_vapix_event: no event_id specified"); return; }
     cJSON* state = cJSON_GetObjectItem(cfg, "state");
     int ok;
-    if (ACAP_EVENTS_Data_Field_Count(id) > 0) {
+    if (AxEvents_Data_Field_Count(id) > 0) {
         /* Event declared with data fields: expand each field's template and
          * send it as the field's declared type. */
         cJSON* values = cJSON_CreateObject();
@@ -3376,15 +3380,15 @@ static void action_fire_vapix_event(cJSON* cfg, cJSON* trigger_data) {
             free(v);
         }
         char err[256];
-        ok = ACAP_EVENTS_Fire_Values(id, values, state ? (cJSON_IsTrue(state) ? 1 : 0) : -1, err, sizeof(err));
+        ok = AxEvents_Fire_Values(id, values, state ? (cJSON_IsTrue(state) ? 1 : 0) : -1, err, sizeof(err));
         cJSON_Delete(values);
         if (!ok) LOG_ACTION_ERR("fire_vapix_event: %s", err);
         return;
     }
     if (state) {
-        ok = ACAP_EVENTS_Fire_State(id, cJSON_IsTrue(state) ? 1 : 0);
+        ok = AxEvents_Fire_State(id, cJSON_IsTrue(state) ? 1 : 0);
     } else {
-        ok = ACAP_EVENTS_Fire(id);
+        ok = AxEvents_Fire(id);
     }
     if (!ok) LOG_ACTION_ERR("fire_vapix_event: event '%s' not registered or failed to send", id);
 }
@@ -3740,7 +3744,7 @@ static size_t curl_read_buf(char* ptr, size_t sz, size_t n, void* ud) {
 /* email via SMTP. Server/credentials come from the global "smtp" settings;
  * the action only carries to, subject, body and attach_snapshot. */
 static void action_email(cJSON* cfg, cJSON* trigger_data) {
-    cJSON* _sett    = ACAP_Get_Config("settings");
+    cJSON* _sett    = Settings_Get();
     cJSON* smtp_cfg = _sett ? cJSON_GetObjectItem(_sett, "smtp") : NULL;
     const char* smtp_server = smtp_cfg ? cJSON_GetStringValue(cJSON_GetObjectItem(smtp_cfg, "server")) : NULL;
     const char* from     = smtp_cfg ? cJSON_GetStringValue(cJSON_GetObjectItem(smtp_cfg, "from"))   : NULL;
@@ -3875,7 +3879,7 @@ static void action_email(cJSON* cfg, cJSON* trigger_data) {
     /* Password is stored separately (stripped from settings on save) */
     char smtp_pw[256] = "";
     {
-        cJSON* pw_file = ACAP_FILE_Read("localdata/smtp_password.txt");
+        cJSON* pw_file = Files_Read("localdata/smtp_password.txt");
         if (pw_file) {
             const char* pw = cJSON_GetStringValue(cJSON_GetObjectItem(pw_file, "pw"));
             if (pw) snprintf(smtp_pw, sizeof(smtp_pw), "%s", pw);
@@ -4573,7 +4577,7 @@ static gboolean light_strobe_cb(gpointer user_data) {
         "\"params\":{\"lightID\":\"%s\"}}", method, ctx->light_id);
     char* resp = ctx->host[0]
         ? remote_vapix_post(ctx->host, ctx->user, ctx->pass, "lightcontrol.cgi", body)
-        : ACAP_VAPIX_Post("lightcontrol.cgi", body);
+        : Vapix_Post("lightcontrol.cgi", body);
     if (resp) free(resp);
 
     if (ctx->phase_off) {
@@ -4683,7 +4687,7 @@ static void action_aoa_get_counts(cJSON* cfg, cJSON* trigger_data) {
         "{\"method\":\"getAccumulatedCounts\",\"apiVersion\":\"1.0\","
         "\"params\":{\"scenario\":%d}}", scenario_id);
 
-    char* raw = ACAP_VAPIX_Post_Path("/local/objectanalytics/control.cgi", body);
+    char* raw = Vapix_Post_Path("/local/objectanalytics/control.cgi", body);
     /* Object Analytics answers 200 with {"error": ...} for a scenario that
      * does not exist or does not count crossings. */
     if (!vapix_ok(cfg, "aoa_get_counts", raw)) { free(raw); return; }
@@ -4726,7 +4730,7 @@ static void action_aoa_get_counts(cJSON* cfg, cJSON* trigger_data) {
         snprintf(rbody, sizeof(rbody),
             "{\"method\":\"resetAccumulatedCounts\",\"apiVersion\":\"1.0\","
             "\"params\":{\"scenario\":%d}}", scenario_id);
-        char* rresp = ACAP_VAPIX_Post_Path("/local/objectanalytics/control.cgi", rbody);
+        char* rresp = Vapix_Post_Path("/local/objectanalytics/control.cgi", rbody);
         vapix_ok(cfg, "aoa_get_counts reset", rresp);
         free(rresp);
     }

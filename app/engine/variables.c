@@ -7,7 +7,7 @@
 
 #include "event_log.h"
 #include "variables.h"
-#include "../ACAP.h"
+#include "../files.h"
 
 #define LOG(fmt, args...)      syslog(LOG_INFO,    "variables: " fmt, ## args)
 #define LOG_WARN(fmt, args...) EventLog_Syslog(LOG_WARNING, "variables", fmt, ## args)
@@ -54,7 +54,7 @@ static Variable* find_or_create(const char* name) {
 }
 
 static void load(void) {
-    cJSON* json = ACAP_FILE_Read("localdata/variables.json");
+    cJSON* json = Files_Read("localdata/variables.json");
     if (!json) return;
 
     cJSON* item;
@@ -123,7 +123,7 @@ static void save_locked(void) {
             cJSON_AddStringToObject(obj, "initial", store[i].initial);
         cJSON_AddItemToArray(arr, obj);
     }
-    ACAP_FILE_Write("localdata/variables.json", arr);
+    Files_Write("localdata/variables.json", arr);
     cJSON_Delete(arr);
     dirty = 0;
 }
