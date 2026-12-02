@@ -77,13 +77,18 @@ static void default_route_ipv4(char* out, size_t size) {
         }
     if (f) fclose(f);
 
+    /* A link-local address (169.254/16) sits next to the DHCP one on some
+     * devices; use it only when the interface has nothing else. */
     struct ifaddrs* list = NULL;
     if (getifaddrs(&list) != 0) return;
-    for (struct ifaddrs* a = list; a; a = a->ifa_next)
-        if (a->ifa_addr && a->ifa_addr->sa_family == AF_INET && strcmp(a->ifa_name, iface) == 0) {
-            inet_ntop(AF_INET, &((struct sockaddr_in*)a->ifa_addr)->sin_addr, out, size);
-            break;
-        }
+    for (struct ifaddrs* a = list; a; a = a->ifa_next) {
+        if (!a->ifa_addr || a->ifa_addr->sa_family != AF_INET || strcmp(a->ifa_name, iface) != 0) continue;
+        const struct in_addr* in = &((struct sockaddr_in*)a->ifa_addr)->sin_addr;
+        int link_local = (ntohl(in->s_addr) & 0xFFFF0000u) == 0xA9FE0000u;
+        if (link_local && out[0]) continue;
+        inet_ntop(AF_INET, in, out, size);
+        if (!link_local) break;
+    }
     freeifaddrs(list);
 }
 
