@@ -1,7 +1,12 @@
 #include "device.h"
 
+#include <arpa/inet.h>
 #include <axsdk/axparameter.h>
 #include <glib.h>
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <net/route.h>
+#include <netinet/in.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -58,6 +63,35 @@ static void read_basicdeviceinfo(void) {
     free(response);
 }
 
+/* IPv4 address of the interface with the default route: the LAN side on
+ * devices with a second network (a recorder's PoE camera ports). Read
+ * locally, as not every device has param.cgi. */
+static void default_route_ipv4(char* out, size_t size) {
+    char iface[IF_NAMESIZE + 1] = "eth0", line[256], name[IF_NAMESIZE + 1];
+    unsigned long dest, flags;
+    FILE* f = fopen("/proc/net/route", "r");
+    while (f && fgets(line, sizeof(line), f))
+        if (sscanf(line, "%16s %lx %*x %lx", name, &dest, &flags) == 3 && dest == 0 && (flags & RTF_UP)) {
+            snprintf(iface, sizeof(iface), "%s", name);
+            break;
+        }
+    if (f) fclose(f);
+
+    /* A link-local address (169.254/16) sits next to the DHCP one on some
+     * devices; use it only when the interface has nothing else. */
+    struct ifaddrs* list = NULL;
+    if (getifaddrs(&list) != 0) return;
+    for (struct ifaddrs* a = list; a; a = a->ifa_next) {
+        if (!a->ifa_addr || a->ifa_addr->sa_family != AF_INET || strcmp(a->ifa_name, iface) != 0) continue;
+        const struct in_addr* in = &((struct sockaddr_in*)a->ifa_addr)->sin_addr;
+        int link_local = (ntohl(in->s_addr) & 0xFFFF0000u) == 0xA9FE0000u;
+        if (link_local && out[0]) continue;
+        inet_ntop(AF_INET, in, out, size);
+        if (!link_local) break;
+    }
+    freeifaddrs(list);
+}
+
 /* After Vapix_Init(), which the fallback needs. */
 void Device_Init(const char* package) {
     AXParameter* handle = ax_parameter_new(package, NULL);
@@ -75,12 +109,7 @@ void Device_Init(const char* package) {
     }
 
     Property* ip = find("IPv4");
-    if (!ip->value[0]) {
-        char* response = Vapix_Get("param.cgi?action=list&group=root.Network.eth0.IPAddress");
-        const char* eq = response ? strchr(response, '=') : NULL;
-        if (eq) snprintf(ip->value, sizeof(ip->value), "%.*s", (int)strcspn(eq + 1, "\r\n"), eq + 1);
-        free(response);
-    }
+    if (!ip->value[0]) default_route_ipv4(ip->value, sizeof(ip->value));
 
     for (size_t i = 0; i < G_N_ELEMENTS(properties); i++)
         if (!properties[i].value[0])

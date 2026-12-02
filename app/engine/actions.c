@@ -675,6 +675,18 @@ static char* capture_snapshot_jpeg_warm(size_t* out_len) {
     return capture_snapshot_jpeg_warm_channel(1, out_len);
 }
 
+/* Records why a snapshot could not be taken (a recorder has no image.cgi).
+ * what is the action for an upload that needs it, or NULL when the message is
+ * sent without the picture; a later send failure replaces this error. */
+static void snapshot_failed(const char* what) {
+    long http = Vapix_Last_HTTP();
+    char why[64];
+    if (http < 0) snprintf(why, sizeof(why), "no answer from the camera");
+    else snprintf(why, sizeof(why), "the camera answered HTTP %ld", http);
+    if (what) LOG_ACTION_ERR("%s: could not take a snapshot (%s)", what, why);
+    else LOG_ACTION_ERR("sent without the snapshot: could not take one (%s)", why);
+}
+
 static cJSON* build_trigger_data_with_snapshot(cJSON* cfg, cJSON* trigger_data) {
     cJSON* snap_j = cJSON_GetObjectItem(cfg, "attach_snapshot");
     if (!snap_j || !cJSON_IsTrue(snap_j)) return NULL;
@@ -683,6 +695,7 @@ static cJSON* build_trigger_data_with_snapshot(cJSON* cfg, cJSON* trigger_data) 
     char* snap_raw = capture_snapshot_jpeg_warm(&snap_len);
     if (!snap_raw || snap_len == 0) {
         free(snap_raw);
+        snapshot_failed(NULL);
         return NULL;
     }
 
@@ -1349,6 +1362,9 @@ static void action_http_request(const char* rule_id, cJSON* cfg, cJSON* trigger_
         if (snap_raw && snap_len > 0) {
             snap_b64 = base64_encode((unsigned char*)snap_raw, snap_len);
             free(snap_raw);
+        } else {
+            free(snap_raw);
+            snapshot_failed(NULL);
         }
         if (snap_b64) {
             td_with_snap = trigger_data ? cJSON_Duplicate(trigger_data, 1) : cJSON_CreateObject();
@@ -3777,6 +3793,9 @@ static void action_email(cJSON* cfg, cJSON* trigger_data) {
         if (snap_raw && snap_len > 0) {
             snap_b64 = base64_encode((unsigned char*)snap_raw, snap_len);
             free(snap_raw);
+        } else {
+            free(snap_raw);
+            snapshot_failed(NULL);
         }
         if (snap_b64) {
             td_with_snap = trigger_data ? cJSON_Duplicate(trigger_data, 1) : cJSON_CreateObject();
@@ -4030,7 +4049,7 @@ static void action_ftp_upload(cJSON* cfg, cJSON* trigger_data) {
     size_t snap_len = 0;
     char* snap = capture_snapshot_jpeg_warm(&snap_len);
     if (!snap || snap_len == 0) {
-        LOG_WARN("ftp_upload: failed to capture snapshot");
+        snapshot_failed("ftp_upload");
         free(url); free(snap);
         return;
     }
@@ -4176,6 +4195,31 @@ static void action_vapix_query(cJSON* cfg, cJSON* trigger_data) {
     }
 }
 
+/* Finds the param.cgi slot <prefix><n> whose .Name is name (n < 32). A
+ * missing slot answers "# Error", which ends the list. Returns the slot, or
+ * -1 with the action error set: not found, or param.cgi unavailable. */
+static int param_find_named_slot(cJSON* cfg, const char* what, const char* prefix, const char* name) {
+    for (int n = 0; n < 32; n++) {
+        char req[160];
+        snprintf(req, sizeof(req), "param.cgi?action=list&group=%s%d.Name", prefix, n);
+        char* resp = VAPIX_GET(cfg, req);
+        const char* t = resp ? resp + strspn(resp, " \r\n") : "";
+        if (resp && strncmp(t, "# Error", 7) == 0) { free(resp); break; }
+        if (!vapix_ok(cfg, what, resp)) { free(resp); return -1; }
+        char* eq = resp ? strchr(resp, '=') : NULL;
+        int match = 0;
+        if (eq) {
+            char* v = eq + 1;
+            v[strcspn(v, "\r\n")] = '\0';
+            match = strcmp(v, name) == 0;
+        }
+        free(resp);
+        if (match) return n;
+    }
+    LOG_ACTION_ERR("%s: '%s' not found", what, name);
+    return -1;
+}
+
 /* guard_tour — start or stop a configured PTZ guard tour via param.cgi
  * Tours are stored as root.GuardTour.G<n>.Name / .Running.
  * We scan up to 32 slots to find the tour by name, then set Running=yes/no. */
@@ -4199,43 +4243,24 @@ static void action_guard_tour(cJSON* cfg) {
             snprintf(running_req, sizeof(running_req),
                      "param.cgi?action=update&root.GuardTour.G%d.Running=no", n);
             char* resp = VAPIX_GET(cfg, running_req);
-            if (!resp) break;  /* no more slots */
+            const char* t = resp ? resp + strspn(resp, " \r\n") : "";
+            int end = resp && strncmp(t, "# Error", 7) == 0;  /* no more slots */
+            int ok = end || vapix_ok(cfg, "guard_tour", resp);
             free(resp);
+            if (end || !ok) break;
         }
         return;
     }
 
-    for (int n = 0; n < 32; n++) {
-        char name_req[128];
-        snprintf(name_req, sizeof(name_req),
-                 "param.cgi?action=list&group=root.GuardTour.G%d.Name", n);
-        char* resp = VAPIX_GET(cfg, name_req);
-        if (!resp) break;  /* no more slots */
-
-        /* Response is "root.GuardTour.G<n>.Name=<value>\n" */
-        char* eq = strchr(resp, '=');
-        if (eq) {
-            char* nl = strchr(eq + 1, '\n');
-            if (nl) *nl = '\0';
-            char* name_val = eq + 1;
-            size_t l = strlen(name_val);
-            if (l > 0 && name_val[l-1] == '\r') name_val[l-1] = '\0';
-
-            if (strcmp(name_val, tour_name) == 0) {
-                free(resp);
-                char run_req[128];
-                snprintf(run_req, sizeof(run_req),
-                         "param.cgi?action=update&root.GuardTour.G%d.Running=%s",
-                         n, starting ? "yes" : "no");
-                char* r2 = VAPIX_GET(cfg, run_req);
-                if (r2) free(r2);
-                LOG("guard_tour: %s tour '%s' (G%d)", starting ? "started" : "stopped", tour_name, n);
-                return;
-            }
-        }
-        free(resp);
-    }
-    LOG_WARN("guard_tour: tour '%s' not found", tour_name ? tour_name : "");
+    int n = param_find_named_slot(cfg, "guard_tour", "root.GuardTour.G", tour_name);
+    if (n < 0) return;
+    char run_req[128];
+    snprintf(run_req, sizeof(run_req), "param.cgi?action=update&root.GuardTour.G%d.Running=%s",
+             n, starting ? "yes" : "no");
+    char* r2 = VAPIX_GET(cfg, run_req);
+    if (vapix_ok(cfg, "guard_tour", r2))
+        LOG("guard_tour: %s tour '%s' (G%d)", starting ? "started" : "stopped", tour_name, n);
+    free(r2);
 }
 
 /* set_device_param — update a camera parameter via param.cgi. The value may
@@ -4282,7 +4307,7 @@ static void action_snapshot_upload(cJSON* cfg, cJSON* trigger_data) {
     size_t snap_len = 0;
     char* snap_raw = capture_snapshot_jpeg_warm_channel(channel, &snap_len);
     if (!snap_raw || snap_len == 0) {
-        LOG_WARN("snapshot_upload: failed to capture snapshot");
+        snapshot_failed("snapshot_upload");
         if (snap_raw) free(snap_raw);
         return;
     }
@@ -4370,7 +4395,9 @@ static void action_ir_cut_filter(cJSON* cfg) {
     snprintf(req, sizeof(req),
              "param.cgi?action=update&root.ImageSource.I%d.DayNight.IrCutFilter=%s", idx, val);
     char* resp = VAPIX_GET(cfg, req);
-    if (resp) free(resp);
+    if (vapix_ok(cfg, "ir_cut_filter", resp))
+        LOG("ir_cut_filter: channel %d set to %s", channel, mode);
+    free(resp);
 }
 
 /* privacy_mask — enable or disable a named privacy mask, or all of them.
@@ -4400,36 +4427,17 @@ static void action_privacy_mask(cJSON* cfg) {
         return;
     }
 
-    for (int n = 0; n < 32; n++) {
-        char name_req[128];
-        snprintf(name_req, sizeof(name_req),
-                 "param.cgi?action=list&group=root.Image.I%d.Overlay.MaskWindows.M%d.Name", idx, n);
-        char* resp = VAPIX_GET(cfg, name_req);
-        if (!resp) break;
-
-        char* eq = strchr(resp, '=');
-        if (eq) {
-            char* nl = strchr(eq + 1, '\n');
-            if (nl) *nl = '\0';
-            char* name_val = eq + 1;
-            size_t l = strlen(name_val);
-            if (l > 0 && name_val[l-1] == '\r') name_val[l-1] = '\0';
-
-            if (strcmp(name_val, mask_name) == 0) {
-                free(resp);
-                char set_req[128];
-                snprintf(set_req, sizeof(set_req),
-                         "param.cgi?action=update&root.Image.I%d.Overlay.MaskWindows.M%d.Enabled=%s",
-                         idx, n, enabled ? "yes" : "no");
-                char* r2 = VAPIX_GET(cfg, set_req);
-                if (r2) free(r2);
-                LOG("privacy_mask: %s mask '%s' (I%d M%d)", enabled ? "enabled" : "disabled", mask_name, idx, n);
-                return;
-            }
-        }
-        free(resp);
-    }
-    LOG_WARN("privacy_mask: mask '%s' not found on channel %d", mask_name, idx + 1);
+    char prefix[96];
+    snprintf(prefix, sizeof(prefix), "root.Image.I%d.Overlay.MaskWindows.M", idx);
+    int n = param_find_named_slot(cfg, "privacy_mask", prefix, mask_name);
+    if (n < 0) return;
+    char set_req[160];
+    snprintf(set_req, sizeof(set_req), "param.cgi?action=update&%s%d.Enabled=%s",
+             prefix, n, enabled ? "yes" : "no");
+    char* r2 = VAPIX_GET(cfg, set_req);
+    if (vapix_ok(cfg, "privacy_mask", r2))
+        LOG("privacy_mask: %s mask '%s' (I%d M%d)", enabled ? "enabled" : "disabled", mask_name, idx, n);
+    free(r2);
 }
 
 /* speaker_display — send or stop a notification on an Axis speaker-display device.
