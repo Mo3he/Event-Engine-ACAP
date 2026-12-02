@@ -675,6 +675,18 @@ static char* capture_snapshot_jpeg_warm(size_t* out_len) {
     return capture_snapshot_jpeg_warm_channel(1, out_len);
 }
 
+/* Records why a snapshot could not be taken (a recorder has no image.cgi).
+ * what is the action for an upload that needs it, or NULL when the message is
+ * sent without the picture; a later send failure replaces this error. */
+static void snapshot_failed(const char* what) {
+    long http = Vapix_Last_HTTP();
+    char why[64];
+    if (http < 0) snprintf(why, sizeof(why), "no answer from the camera");
+    else snprintf(why, sizeof(why), "the camera answered HTTP %ld", http);
+    if (what) LOG_ACTION_ERR("%s: could not take a snapshot (%s)", what, why);
+    else LOG_ACTION_ERR("sent without the snapshot: could not take one (%s)", why);
+}
+
 static cJSON* build_trigger_data_with_snapshot(cJSON* cfg, cJSON* trigger_data) {
     cJSON* snap_j = cJSON_GetObjectItem(cfg, "attach_snapshot");
     if (!snap_j || !cJSON_IsTrue(snap_j)) return NULL;
@@ -683,6 +695,7 @@ static cJSON* build_trigger_data_with_snapshot(cJSON* cfg, cJSON* trigger_data) 
     char* snap_raw = capture_snapshot_jpeg_warm(&snap_len);
     if (!snap_raw || snap_len == 0) {
         free(snap_raw);
+        snapshot_failed(NULL);
         return NULL;
     }
 
@@ -1349,6 +1362,9 @@ static void action_http_request(const char* rule_id, cJSON* cfg, cJSON* trigger_
         if (snap_raw && snap_len > 0) {
             snap_b64 = base64_encode((unsigned char*)snap_raw, snap_len);
             free(snap_raw);
+        } else {
+            free(snap_raw);
+            snapshot_failed(NULL);
         }
         if (snap_b64) {
             td_with_snap = trigger_data ? cJSON_Duplicate(trigger_data, 1) : cJSON_CreateObject();
@@ -3777,6 +3793,9 @@ static void action_email(cJSON* cfg, cJSON* trigger_data) {
         if (snap_raw && snap_len > 0) {
             snap_b64 = base64_encode((unsigned char*)snap_raw, snap_len);
             free(snap_raw);
+        } else {
+            free(snap_raw);
+            snapshot_failed(NULL);
         }
         if (snap_b64) {
             td_with_snap = trigger_data ? cJSON_Duplicate(trigger_data, 1) : cJSON_CreateObject();
@@ -4030,7 +4049,7 @@ static void action_ftp_upload(cJSON* cfg, cJSON* trigger_data) {
     size_t snap_len = 0;
     char* snap = capture_snapshot_jpeg_warm(&snap_len);
     if (!snap || snap_len == 0) {
-        LOG_WARN("ftp_upload: failed to capture snapshot");
+        snapshot_failed("ftp_upload");
         free(url); free(snap);
         return;
     }
@@ -4288,7 +4307,7 @@ static void action_snapshot_upload(cJSON* cfg, cJSON* trigger_data) {
     size_t snap_len = 0;
     char* snap_raw = capture_snapshot_jpeg_warm_channel(channel, &snap_len);
     if (!snap_raw || snap_len == 0) {
-        LOG_WARN("snapshot_upload: failed to capture snapshot");
+        snapshot_failed("snapshot_upload");
         if (snap_raw) free(snap_raw);
         return;
     }

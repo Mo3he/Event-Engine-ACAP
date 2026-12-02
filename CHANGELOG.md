@@ -6,6 +6,10 @@
   failure when the device refuses the change or has no `param.cgi` (recorders
   such as the AXIS S3008 Mk II), and when the named tour or mask does not exist.
   They used to report success without changing anything.
+- Snapshot Upload and FTP Upload report a failure when no snapshot can be taken
+  (recorders have no image of their own); they used to report success without
+  uploading. Webhooks and emails that attach a snapshot are still sent, and
+  the rule's last error says the snapshot was missing.
 - `{{camera.ip}}` and the alert stream's `ipAddress` are filled on devices
   without `param.cgi`: the address now comes from the network interface with
   the default route.
