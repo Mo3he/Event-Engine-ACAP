@@ -2,21 +2,27 @@
 
 ## v1.11.1 - Accurate action results on recorders
 
-- Guard Tour, Day/Night (IR cut filter) and Privacy Mask actions report a
-  failure when the device refuses the change or has no `param.cgi` (recorders
-  such as the AXIS S3008 Mk II), and when the named tour or mask does not exist.
-  They used to report success without changing anything.
-- Snapshot Upload and FTP Upload report a failure when no snapshot can be taken
-  (recorders have no image of their own); they used to report success without
-  uploading. Webhooks and emails that attach a snapshot are still sent, and
-  the rule's last error says the snapshot was missing.
-- `{{camera.ip}}` and the alert stream's `ipAddress` are filled on devices
-  without `param.cgi`: the address now comes from the network interface with
-  the default route.
-- A rule failing in the background no longer turns a manual action test
-  (Test button, `POST /actions`) into a failure with that rule's error, and
-  a failure is recorded against the rule that had it.
-- Update the bundled cJSON to 1.7.19 (hardening fixes from upstream).
+### Fixes in 1.11.1
+
+- **Actions on devices without `param.cgi`:** Guard Tour, Day/Night and
+  Privacy Mask reported success on devices without `param.cgi` (recorders
+  such as the AXIS S3008 Mk II) without changing anything. They now report
+  the failure, also when the device refuses the change or the named tour or
+  mask does not exist.
+- **Snapshot actions without a snapshot:** Snapshot Upload and FTP Upload
+  reported success without uploading when no snapshot could be taken
+  (recorders have no image of their own). They now report the failure.
+  Webhooks and emails that attach a snapshot are still sent, and the rule's
+  log says the snapshot was missing.
+- **Camera IP:** `{{camera.ip}}` and the alert stream's `ipAddress` were
+  empty on devices without `param.cgi`. The address now comes from the
+  network interface with the default route.
+- **Test button errors:** a rule failing in the background could make a
+  manual action test (**Test**, `POST /actions`) fail with that rule's
+  error. Each test now reports only its own result, and a failure is logged
+  against the rule that had it.
+- **cJSON 1.7.19:** the bundled JSON library is updated with upstream's
+  hardening fixes.
 
 ## v1.11.0 - Own HTTP server, event and VAPIX layers
 
