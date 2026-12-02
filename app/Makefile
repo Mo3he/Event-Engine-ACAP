@@ -1,5 +1,6 @@
 PROG1 = acap_event_engine
-OBJS1 = main.c ACAP.c cJSON.c \
+OBJS1 = main.c cJSON.c \
+        http.c settings.c files.c device.c vapix.c axevents.c \
         engine/rule_engine.c \
         engine/triggers.c \
         engine/conditions.c \
@@ -19,14 +20,14 @@ OBJS1 = main.c ACAP.c cJSON.c \
         engine/rule_secrets.c
 PROGS = $(PROG1)
 
-PKGS = glib-2.0 gio-2.0 axevent fcgi
+PKGS = glib-2.0 gio-2.0 axevent
 CFLAGS += $(shell PKG_CONFIG_PATH=$(PKG_CONFIG_PATH) pkg-config --cflags $(PKGS))
 CFLAGS += -fstack-protector-strong -D_FORTIFY_SOURCE=2
 # Cap the GLib API so the OS 13 SDK (GLib 2.80) cannot emit symbols missing on
 # older firmware, e.g. g_string_free_and_steal (2.76) => "undefined symbol".
 CFLAGS += -DGLIB_VERSION_MIN_REQUIRED=GLIB_VERSION_2_66 -DGLIB_VERSION_MAX_ALLOWED=GLIB_VERSION_2_66
 LDLIBS += $(shell PKG_CONFIG_PATH=$(PKG_CONFIG_PATH) pkg-config --libs $(PKGS))
-LDLIBS += -s -lm -ldl -laxparameter -lfcgi -lcurl -lpthread -lssl -lcrypto
+LDLIBS += -s -lm -ldl -laxparameter -lcurl -lpthread -lssl -lcrypto
 LDFLAGS += -Wl,-z,relro,-z,now
 
 .PHONY: all clean

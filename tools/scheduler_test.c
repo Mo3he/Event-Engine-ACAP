@@ -1,6 +1,6 @@
 /* Tests for the Day/Night window: offsets, windows that cross midnight,
  * time zones far from their longitude, and polar day/night. Builds
- * app/engine/scheduler.c with a fixed clock and without the ACAP runtime. */
+ * app/engine/scheduler.c with a fixed clock and stubbed settings. */
 
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -9,22 +9,17 @@
 
 #include "../app/cJSON.h"
 
-/* Keep the real ACAP.h (GLib, FastCGI) out; scheduler.c needs only these. */
-#define _ACAP_H_
-cJSON* ACAP_Get_Config(const char* service);
-int ACAP_DEVICE_Seconds_Since_Midnight(void);
-
 static time_t fake_now;
 static time_t fake_time(time_t* t) { if (t) *t = fake_now; return fake_now; }
 #define time(x) fake_time(x)
 #include "../app/engine/scheduler.c"
 #undef time
 
-cJSON* ACAP_Get_Config(const char* service) { (void)service; return NULL; }
+cJSON* Settings_Get(void) { return NULL; }
 void EventLog_Syslog(int priority, const char* source, const char* fmt, ...) {
     (void)priority; (void)source; (void)fmt;
 }
-int ACAP_DEVICE_Seconds_Since_Midnight(void) {
+int Device_Seconds_Since_Midnight(void) {
     struct tm* t = localtime(&fake_now);
     return t->tm_hour * 3600 + t->tm_min * 60 + t->tm_sec;
 }

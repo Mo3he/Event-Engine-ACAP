@@ -10,7 +10,7 @@ extern "C" {
 
 /*
  * Event Log: in-memory ring buffer of rule execution history (oldest entries
- * are overwritten). Thread-safe: used from both GMainLoop and FastCGI threads.
+ * are overwritten). Thread-safe: used from both GMainLoop and HTTP threads.
  */
 
 #define EVENT_LOG_SIZE 500

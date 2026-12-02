@@ -586,7 +586,11 @@ tokens; without them, they have to be entered again after importing.
 ```text
 app/
 ├── main.c                  # HTTP endpoints, initialization, event dispatch
-├── ACAP.c / ACAP.h         # Axis SDK wrapper (HTTP, events, files, device info, VAPIX)
+├── http.c                  # REST API server (127.0.0.1:2218, behind the manifest's reverse proxies)
+├── axevents.c              # Axis event subscriptions, declarations and firing
+├── vapix.c                 # Local VAPIX client (D-Bus service account)
+├── settings.c              # Settings defaults, saved values and the /settings endpoint
+├── files.c / device.c      # App data files, device identity and local time
 ├── cJSON.c / cJSON.h       # Bundled JSON library
 ├── manifest.json           # ACAP package manifest (schema v2)
 ├── Makefile
@@ -605,7 +609,7 @@ app/
 │   ├── api.js              # API client layer
 │   ├── app.js              # Main UI logic and event dispatcher
 │   ├── device-capabilities.js # Camera capability detection (PTZ, audio, AOA, etc.)
-│   ├── settings.js         # Settings tab and device integration
+│   ├── ui-settings.js      # Settings tab and device integration
 │   ├── rule-editor.js      # Full rule editor
 │   ├── style.css           # Light and dark theme
 │   ├── swagger.html        # Swagger UI
@@ -670,5 +674,5 @@ either way.
 ## License
 
 The packaging and app code in this repository is licensed under BSD 3-Clause (see
-[LICENSE](LICENSE)). Bundled upstream components (`ACAP.c` by Fred Juhlin and cJSON,
-both MIT) are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[LICENSE](LICENSE)). The bundled cJSON library (MIT) is listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

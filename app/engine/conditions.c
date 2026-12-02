@@ -12,7 +12,9 @@
 #include "scheduler.h"
 #include "actions.h"
 #include "certs.h"
-#include "../ACAP.h"
+#include "../device.h"
+#include "../vapix.h"
+#include "../settings.h"
 
 #define LOG(fmt, args...)      syslog(LOG_INFO,    "conditions: " fmt, ## args)
 #define LOG_WARN(fmt, args...) EventLog_Syslog(LOG_WARNING, "conditions", fmt, ## args)
@@ -69,7 +71,7 @@ static int cond_time_window(cJSON* cfg) {
     int start_sod = sh * 3600 + sm * 60;
     int end_sod   = eh * 3600 + em * 60;
 
-    int sod = ACAP_DEVICE_Seconds_Since_Midnight();
+    int sod = Device_Seconds_Since_Midnight();
 
     time_t now = time(NULL);
     struct tm* tm = localtime(&now);
@@ -124,7 +126,7 @@ static int cond_day_night(cJSON* cfg) {
 
     /* 0/0 means "not set" (older templates saved it), same as astronomical triggers */
     if (lat == 0.0 && lon == 0.0) {
-        cJSON* sett = ACAP_Get_Config("settings");
+        cJSON* sett = Settings_Get();
         cJSON* eng = sett ? cJSON_GetObjectItem(sett, "engine") : NULL;
         if (eng) {
             cJSON* sl = cJSON_GetObjectItem(eng, "latitude");
@@ -229,7 +231,7 @@ static int event_source_matches(cJSON* inst, const char* source_key, const char*
 /* Local eventhandler.cgi getEventInstances → array of instance objects with
  * source and data items merged, like the PullPoint path. NULL if unavailable. */
 static cJSON* cond_local_eventhandler(const char* event_key) {
-    char* resp = ACAP_VAPIX_Post("eventhandler.cgi",
+    char* resp = Vapix_Post("eventhandler.cgi",
                                  "{\"apiVersion\":\"1.0\",\"method\":\"getEventInstances\"}");
     if (!resp) return NULL;
     cJSON* root = cJSON_Parse(resp);
@@ -662,7 +664,7 @@ static char* pp_remote_post(void* ctx, const char* soap) {
 
 static char* pp_local_post(void* ctx, const char* soap) {
     (void)ctx;
-    return ACAP_VAPIX_Soap_Post("/vapix/services", soap);
+    return Vapix_Soap_Post("/vapix/services", soap);
 }
 
 static cJSON* cond_remote_pullpoint(const char* host, const char* user,
@@ -794,7 +796,7 @@ static int cond_io_state(cJSON* cfg) {
     snprintf(req, sizeof(req), "io/port.cgi?checkactive=%d", port);
     char* resp = (rh && rh[0])
         ? cond_remote_get(rh, ru, rp, req)
-        : ACAP_VAPIX_Get(req);
+        : Vapix_Get(req);
     if (!resp) return 0;
 
     int result = 0;
@@ -847,7 +849,7 @@ static int cond_aoa_occupancy(cJSON* cfg) {
     const char* rp = cJSON_GetStringValue(cJSON_GetObjectItem(cfg, "remote_pass"));
     char* raw = (rh && rh[0])
         ? cond_remote_post(rh, ru, rp, "/local/objectanalytics/control.cgi", body)
-        : ACAP_VAPIX_Post_Path("/local/objectanalytics/control.cgi", body);
+        : Vapix_Post_Path("/local/objectanalytics/control.cgi", body);
     if (!raw) return 0;
 
     cJSON* root = cJSON_Parse(raw);

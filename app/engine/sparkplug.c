@@ -12,7 +12,9 @@
 #include "sparkplug.h"
 #include "sparkplug_pb.h"
 #include "mqtt_client.h"
-#include "../ACAP.h"
+#include "../files.h"
+#include "../device.h"
+#include "../axevents.h"
 
 #define LOG(fmt, args...)      syslog(LOG_INFO,    "sparkplug: " fmt, ## args)
 #define LOG_WARN(fmt, args...) EventLog_Syslog(LOG_WARNING, "sparkplug", fmt, ## args)
@@ -107,7 +109,7 @@ static char cmd_topic_node[SPB_TOPIC_LEN] = "";
 static char cmd_topic_dev[SPB_TOPIC_LEN]  = "";
 
 /* ACAP event subscriptions may only be torn down on the GMainLoop thread, but
- * settings arrive on the FastCGI thread, so retired ids queue up here. */
+ * settings arrive on the HTTP thread, so retired ids queue up here. */
 static int pending_unsub[SPB_MAX_METRICS];
 static int pending_unsub_count = 0;
 
@@ -160,7 +162,7 @@ static void json_to_text(cJSON* item, char* out, size_t n) {
     else if (cJSON_IsString(item)) snprintf(out, n, "%s", item->valuestring ? item->valuestring : "");
 }
 
-/* Mirror ACAP_EVENTS_Parse: topic levels joined by '/', topic0
+/* Mirror the event path from axevents.c: topic levels joined by '/', topic0
  * "CameraApplicationPlatform" encoded as "acap". */
 static void source_to_path(cJSON* source, char* out, size_t n) {
     out[0] = '\0';
@@ -216,7 +218,7 @@ static uint64_t take_seq(void) {
 /* bdSeq must differ between MQTT sessions, including across app restarts, or a
  * late NDEATH from a previous session would look like it kills the current one. */
 static void load_bdseq(void) {
-    cJSON* obj = ACAP_FILE_Read(SPB_BDSEQ_FILE);
+    cJSON* obj = Files_Read(SPB_BDSEQ_FILE);
     if (!obj) return;
     cJSON* v = cJSON_GetObjectItem(obj, "bdseq");
     if (cJSON_IsNumber(v) && v->valuedouble >= 0) bdseq = (uint64_t)v->valuedouble & 0xFF;
@@ -226,7 +228,7 @@ static void load_bdseq(void) {
 static void save_bdseq(void) {
     cJSON* obj = cJSON_CreateObject();
     cJSON_AddNumberToObject(obj, "bdseq", (double)bdseq);
-    ACAP_FILE_Write(SPB_BDSEQ_FILE, obj);
+    Files_Write(SPB_BDSEQ_FILE, obj);
     cJSON_Delete(obj);
 }
 
@@ -413,7 +415,7 @@ static gboolean resubscribe_events_idle(gpointer data) {
     pthread_mutex_lock(&spb_lock);
 
     for (int i = 0; i < pending_unsub_count; i++)
-        ACAP_EVENTS_Unsubscribe(pending_unsub[i]);
+        AxEvents_Unsubscribe(pending_unsub[i]);
     pending_unsub_count = 0;
 
     for (int i = 0; i < def_count; i++) {
@@ -428,7 +430,7 @@ static gboolean resubscribe_events_idle(gpointer data) {
             cJSON* t = cJSON_GetObjectItem(defs[i].source, keys[k]);
             if (t) cJSON_AddItemToObject(decl, keys[k], cJSON_Duplicate(t, 1));
         }
-        defs[i].sub_id = ACAP_EVENTS_Subscribe(decl, NULL);
+        defs[i].sub_id = AxEvents_Subscribe(decl, NULL);
         cJSON_Delete(decl);
         if (!defs[i].sub_id)
             LOG_WARN("event subscribe failed for metric '%s'", defs[i].name);
@@ -445,7 +447,7 @@ static void clear_defs(int defer) {
             if (defer && pending_unsub_count < SPB_MAX_METRICS)
                 pending_unsub[pending_unsub_count++] = defs[i].sub_id;
             else
-                ACAP_EVENTS_Unsubscribe(defs[i].sub_id);
+                AxEvents_Unsubscribe(defs[i].sub_id);
         }
         if (defs[i].source) cJSON_Delete(defs[i].source);
     }
@@ -739,7 +741,7 @@ int Sparkplug_Configure(cJSON* cfg) {
 
     /* Default the node id to the device serial so two cameras never collide */
     if (!new_node[0]) {
-        const char* serial = ACAP_DEVICE_Prop("serial");
+        const char* serial = Device_Prop("serial");
         if (serial && serial[0]) snprintf(new_node, sizeof(new_node), "%s", serial);
     }
 
@@ -761,7 +763,7 @@ int Sparkplug_Configure(cJSON* cfg) {
         new_dev[0] = '\0';
     }
 
-    /* ACAP re-delivers the settings block on events other than a real edit.
+    /* The settings endpoint re-delivers the settings block on events other than a real edit.
      * Re-running the configuration would cycle the ACAP event subscriptions and
      * emit a spurious second NBIRTH, so hash it and ignore no-op updates. */
     uint64_t new_hash = 1469598103934665603ULL;
@@ -913,7 +915,7 @@ int Sparkplug_Configure(cJSON* cfg) {
  * ===================================================== */
 int Sparkplug_Init(void) {
     if (initialized) return 1;
-    /* ACAP_Init() delivers the saved settings block before this runs, so the
+    /* Settings_Init() delivers the saved settings block before this runs, so the
      * metric registry may already be populated. Do not reset it here. */
     load_bdseq();
     MQTT_Set_State_Callback(mqtt_state_cb, NULL);

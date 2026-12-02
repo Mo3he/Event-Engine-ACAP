@@ -15,7 +15,8 @@
 #include "event_log.h"
 #include "variables.h"
 #include "alert_stream.h"
-#include "../ACAP.h"
+#include "../files.h"
+#include "../axevents.h"
 
 #define LOG(fmt, args...)      syslog(LOG_INFO,    "rule_engine: " fmt, ## args)
 #define LOG_WARN(fmt, args...) EventLog_Syslog(LOG_WARNING, "rule_engine", fmt, ## args)
@@ -100,7 +101,7 @@ static void rules_save_locked(void) {
         if (r->trigger_window > 0) cJSON_AddNumberToObject(obj, "trigger_window", r->trigger_window);
         cJSON_AddItemToArray(arr, obj);
     }
-    ACAP_FILE_Write("localdata/rules.json", arr);
+    Files_Write("localdata/rules.json", arr);
     cJSON_Delete(arr);
 }
 
@@ -283,7 +284,7 @@ static void on_trigger_fired(const char* rule_id, int trigger_index, cJSON* trig
     cJSON* fired_data = cJSON_CreateObject();
     cJSON_AddStringToObject(fired_data, "rule_id",   rid_copy);
     cJSON_AddStringToObject(fired_data, "rule_name", rname_copy);
-    ACAP_EVENTS_Fire_JSON("RuleFired", fired_data);
+    AxEvents_Fire_JSON("RuleFired", fired_data);
     cJSON_Delete(fired_data);
 
     Actions_Execute(rid_copy, actions_dup, trigger_dup);
@@ -361,15 +362,14 @@ int RuleEngine_Init(void) {
     Triggers_Init(on_trigger_fired);
 
     cJSON* saved = NULL;
-    if (ACAP_FILE_Exists("localdata/rules.json")) {
-        saved = ACAP_FILE_Read("localdata/rules.json");
+    if (Files_Exists("localdata/rules.json")) {
+        saved = Files_Read("localdata/rules.json");
         if (!saved) {
             LOG_WARN("rules.json exists but could not be parsed — file may be corrupt, loading defaults");
-            ACAP_STATUS_SetString("engine", "rules_load_error", "rules.json corrupt — defaults loaded");
         }
     }
     if (!saved) {
-        saved = ACAP_FILE_Read("settings/default_rules.json");
+        saved = Files_Read("settings/default_rules.json");
         if (saved) LOG("first run or recovery — loading default rules");
     }
 

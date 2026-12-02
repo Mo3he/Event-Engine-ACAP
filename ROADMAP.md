@@ -90,18 +90,17 @@ without MCP.
 - Never return secrets in tool output (depends on 0).
 - Log every write tool call to the event log with the tool name.
 
-**Transport and authentication:** Event Engine's endpoints are FastCGI entries
-in `httpConfig`. The manifest schema (v2.2.0) allows only `admin`, `operator`
-or `viewer` access there, so Apache always demands camera credentials (Digest
-on this camera) before the app sees a request. Many MCP clients only support
+**Transport and authentication:** Event Engine's endpoints are `reverseProxy`
+entries with `admin` access, so Apache demands camera credentials (Digest on
+this camera) before the app sees a request. Many MCP clients only support
 bearer tokens or OAuth. Options:
 
 - **Host-side stdio bridge** that talks Digest to the existing REST API. No
   camera changes except the validate endpoint, works with any MCP client, and
   is the cheapest way to run the first test.
 - **On-camera endpoint with a bearer token.** `reverseProxy` entries may use
-  `anonymous` access, and Event Engine already serves `alertStream` through a
-  reverse proxy to its own HTTP server. An MCP path there could check a token
+  `anonymous` access, and Event Engine already serves its API through reverse
+  proxies to its own HTTP server. An MCP path there could check a token
   generated in the Event Engine UI. It would be reachable without camera
   credentials, so the token check is the only protection. Verify that Apache
   forwards the `Authorization` header to the proxy target.

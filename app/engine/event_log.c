@@ -8,7 +8,7 @@
 #include <time.h>
 
 #include "event_log.h"
-#include "../ACAP.h"
+#include "../files.h"
 
 #define EVENT_LOG_PERSIST_FILE  "localdata/event_log.json"
 #define SYSTEM_LOG_PERSIST_FILE "localdata/system_log.json"
@@ -208,12 +208,12 @@ static void system_persist(void) {
     sys_dirty = 0;
     pthread_mutex_unlock(&sys_lock);
     /* Written outside the lock: a failed write may itself log a warning. */
-    ACAP_FILE_Write(SYSTEM_LOG_PERSIST_FILE, arr);
+    Files_Write(SYSTEM_LOG_PERSIST_FILE, arr);
     cJSON_Delete(arr);
 }
 
 static void system_load(void) {
-    cJSON* arr = ACAP_FILE_Read(SYSTEM_LOG_PERSIST_FILE);
+    cJSON* arr = Files_Read(SYSTEM_LOG_PERSIST_FILE);
     if (!cJSON_IsArray(arr)) { cJSON_Delete(arr); return; }
     pthread_mutex_lock(&sys_lock);
     cJSON* it;
@@ -399,7 +399,7 @@ void EventLog_Persist(void) {
         int idx = (head - 1 - i + EVENT_LOG_SIZE) % EVENT_LOG_SIZE;
         cJSON_AddItemToArray(arr, entry_to_json(&entries[idx]));
     }
-    ACAP_FILE_Write(EVENT_LOG_PERSIST_FILE, arr);
+    Files_Write(EVENT_LOG_PERSIST_FILE, arr);
     cJSON_Delete(arr);
     persist_dirty = 0;
     pthread_mutex_unlock(&lock);
@@ -417,7 +417,7 @@ static int load_item_cmp(const void* a, const void* b) {
 
 void EventLog_Load(void) {
     system_load();
-    cJSON* arr = ACAP_FILE_Read(EVENT_LOG_PERSIST_FILE);
+    cJSON* arr = Files_Read(EVENT_LOG_PERSIST_FILE);
     if (!arr || !cJSON_IsArray(arr)) { if (arr) cJSON_Delete(arr); return; }
 
     /* Sorted by time: files written by versions up to 1.9.15 may be newest-first. */

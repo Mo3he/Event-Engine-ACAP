@@ -10,10 +10,10 @@ extern "C" {
 /*
  * Rule Engine: owns the rule store and wires triggers -> conditions -> actions.
  *
- * CRUD may be called from the FastCGI thread (store is mutex protected);
+ * CRUD may be called from the HTTP thread (store is mutex protected);
  * dispatch and Tick run on the GMainLoop thread. VAPIX subscriptions are
  * deferred to the main loop (g_idle_add_full), so never call
- * Triggers_Subscribe_Rule directly from a FastCGI callback.
+ * Triggers_Subscribe_Rule directly from an HTTP handler.
  */
 
 int    RuleEngine_Init(void);

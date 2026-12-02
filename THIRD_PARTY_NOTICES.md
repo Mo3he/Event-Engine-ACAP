@@ -4,12 +4,6 @@ The Event Engine ACAP includes the following third-party components, compiled
 into the application binary. The ACAP's own code is licensed separately (see
 `LICENSE`, BSD 3-Clause).
 
-## ACAP.c, ACAP.h (ACAP SDK wrapper)
-
-- Copyright (c) 2025 Fred Juhlin <fred.juhlin@gmail.com>
-- Project: <https://github.com/pandosme/make_acap>
-- License: MIT
-
 ## cJSON.c, cJSON.h (cJSON parser)
 
 - Copyright (c) 2009-2017 Dave Gamble and cJSON contributors
@@ -20,7 +14,7 @@ into the application binary. The ACAP's own code is licensed separately (see
 
 ## MIT License
 
-The MIT License applies to the ACAP SDK wrapper and cJSON components above.
+The MIT License applies to the cJSON component above.
 
 ```text
 Permission is hereby granted, free of charge, to any person obtaining a copy

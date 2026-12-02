@@ -78,7 +78,7 @@ Target: AXIS OS 13.0, scheduled September 2026. Preview firmware available April
   - `app/engine/scheduler.c` lines ~162, 205 - use `gmtime_r()` / `localtime_r()`
   - `app/engine/conditions.c` line ~46 - use `localtime_r()`
   - `app/engine/event_log.c` lines ~148, 157 - use `localtime_r()`
-- `app/ACAP.c` and `app/engine/alert_stream.c` already use the `_r` variants correctly.
+- `app/device.c` and `app/engine/alert_stream.c` already use the `_r` variants correctly.
 - **Effort**: Low.
 
 ---
