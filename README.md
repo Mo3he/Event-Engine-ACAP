@@ -85,7 +85,7 @@ do not block the main event loop.
 
 ### Tested on
 
-Device tests of v1.10.8 (2026-12-01) on real cameras:
+Device tests of v1.11.0 (2026-12-02) on real cameras:
 
 | Device | AXIS OS | Architecture | Result |
 |---|---|---|---|
