@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Update the bundled cJSON to 1.7.19 (hardening fixes from upstream).
+
 ## v1.11.0 - Own HTTP server, event and VAPIX layers
 
 ### Upgrading to 1.11.0
