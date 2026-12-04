@@ -456,6 +456,10 @@ static gpointer server_thread(gpointer data) {
         g_main_loop_run(loop);
         g_socket_service_stop(service);
         g_socket_listener_close(G_SOCKET_LISTENER(service));
+        /* The cancelled accept completes through this context; without this
+         * its task and the context keep each other alive. */
+        while (g_main_context_iteration(context, FALSE)) {
+        }
     } else {
         /* Usually another app holds the port, which would then get our API's
          * requests, so this is worth a warning in the Event Log. */
