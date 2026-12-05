@@ -23,6 +23,8 @@
 /* AXIS OS 11.11 lacks it; a strong reference would stop the app loading. */
 #pragma weak ax_event_handler_unsubscribe_and_notify
 
+static gboolean shutting_down; /* main loop has ended: no more unsubscribing */
+
 typedef enum { FIELD_STRING, FIELD_INT, FIELD_DOUBLE, FIELD_BOOL, FIELD_INVALID } FieldType;
 
 typedef struct {
@@ -319,7 +321,15 @@ static void legacy_unsubscribe(GTask* task, gpointer source, gpointer data, GCan
     (void)source;
     (void)cancellable;
     GError* error = NULL;
-    if (ax_event_handler_unsubscribe(handler, GPOINTER_TO_UINT(data), &error))
+    /* AxEvents_Cleanup() may have dropped the handler since this was queued. */
+    g_mutex_lock(&lock);
+    AXEventHandler* h = handler;
+    g_mutex_unlock(&lock);
+    if (!h) {
+        g_task_return_new_error(task, G_IO_ERROR, G_IO_ERROR_CLOSED, "event service stopped");
+        return;
+    }
+    if (ax_event_handler_unsubscribe(h, GPOINTER_TO_UINT(data), &error))
         g_task_return_boolean(task, TRUE);
     else if (error)
         g_task_return_error(task, error);
@@ -338,6 +348,9 @@ static void legacy_unsubscribed(GObject* source, GAsyncResult* result, gpointer 
 /* Main loop only. The blocking ax_event_handler_unsubscribe() of AXIS OS
  * 11.11 needs the main loop to complete, so it runs on a worker there. */
 static void stop_subscription(guint subscription) {
+    /* Subscriptions end with the app. Unsubscribing after the main loop has
+     * stopped cannot complete on AXIS OS 11.11 and used to crash the worker. */
+    if (shutting_down) return;
     if (!retired) retired = g_hash_table_new(g_direct_hash, g_direct_equal);
     g_hash_table_add(retired, GUINT_TO_POINTER(subscription));
 
@@ -674,6 +687,10 @@ int AxEvents_Init(const char* app_name, const char* friendly_name) {
     cJSON_ArrayForEach(event, events) AxEvents_Declare(event);
     cJSON_Delete(events);
     return 1;
+}
+
+void AxEvents_Stopping(void) {
+    shutting_down = TRUE;
 }
 
 /* Not ax_event_handler_free(): with the main loop stopped it never returns,

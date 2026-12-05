@@ -15,10 +15,9 @@ tokens, webhook URLs and credential headers out unless the user chooses
 with the `__REDACTED__` placeholder keeps the stored value. The SMTP password
 is no longer returned by `GET /settings`.
 
-**Still open:** `GET /rules?id=` returns secrets unmasked, because the rule
-editor loads rules through it. The restore-on-save logic already handles the
-placeholder, so masking it only needs the editor to show masked fields as
-"(unchanged)". This has to be done before an MCP server exposes `get_rule`.
+**Done for the rule editor in 1.11.2.** `GET /rules?id=` masks them too;
+the editor shows masked fields as *Saved on the camera*, and Test and
+Duplicate use the saved values.
 
 ## 1. MCP server
 
@@ -182,8 +181,7 @@ detection delay and confirm the trigger clears when sync returns.
 
 ## Suggested order
 
-1. **Secret masking:** exports done in 1.10.2; mask `GET /rules?id=` before
-   MCP.
+1. **Secret masking:** done (exports in 1.10.2, `GET /rules?id=` in 1.11.2).
 2. **Stricter validation and `POST /rules?action=validate`:** useful on its
    own, and the core of the MCP work.
 3. **MCP server** as a host-side bridge with read tools plus `validate_rule`.

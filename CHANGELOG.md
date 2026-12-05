@@ -1,5 +1,28 @@
 # Changelog
 
+## v1.11.2 - Secrets stay on the camera; no crash when stopping on AXIS OS 11.11
+
+### Fixes in 1.11.2
+
+- **Crash when stopping on AXIS OS 11.11:** stopping or restarting the app
+  could crash it (a "pool" thread, signal 11) on AXIS OS 11.11, which unsubscribes
+  from device events on a worker thread: the workers queued at shutdown ran after
+  the event service was released. The app no longer unsubscribes once it is
+  stopping (its subscriptions end with it), and a worker skips the call when
+  the event service is gone.
+
+- **Secrets in the rule editor:** reading one rule (`GET /rules?id=`, which
+  the rule editor uses) returned its passwords, tokens and webhook URLs. They
+  are now replaced with `__REDACTED__` unless `include_secrets=1` is given, as
+  exports already were. The editor shows them as empty fields marked *Saved on
+  the camera*; left empty, the saved value is kept, and Test and Duplicate use
+  the saved values.
+
+### Other changes in 1.11.2
+
+- The page footer links to the source code and the third-party licenses.
+- Stopping the built-in web server no longer leaves a small allocation behind.
+
 ## v1.11.1 - Accurate action results on recorders
 
 ### Fixes in 1.11.1

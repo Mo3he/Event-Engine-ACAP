@@ -35,7 +35,7 @@ const API = {
   deleteRule:    id      => API.delete(`rules?id=${encodeURIComponent(id)}`),
   setEnabled:    (id, v) => API.post(`rules?id=${encodeURIComponent(id)}`, { enabled: v }),
   fireRule:      id      => API.post('fire', { id }),
-  testAction:    (type, config) => API.post('actions', { type, config }),
+  testAction:    (type, config, from) => API.post('actions', { type, config, ...(from || {}) }),
 
   getEvents:     (limit, rule, system) => API.get(`events?limit=${limit || 100}${rule ? '&rule=' + encodeURIComponent(rule) : ''}${system ? '&system=' + system : ''}`),
   clearEvents:   ()      => API.delete('events'),

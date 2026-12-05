@@ -23,6 +23,12 @@ function openRuleEditor(rule) {
   renderConditionList();
   renderActionList();
 
+  const formBody = document.getElementById('modal-body');
+  hideSavedSecrets(formBody);
+  if (window._secretObserver) window._secretObserver.disconnect();
+  window._secretObserver = new MutationObserver(() => hideSavedSecrets(formBody));
+  window._secretObserver.observe(formBody, { childList: true, subtree: true });
+
   setTimeout(() => {
     const body = document.getElementById('modal-body');
     if (body) body.addEventListener('input', _markRuleEditorDirty, { capture: true });
@@ -3901,7 +3907,7 @@ async function testActionRow(i) {
   if (!el) return;
   const data = { type: actionRows[i].type };
   el.querySelectorAll('[data-k]').forEach(inp => {
-    data[inp.dataset.k] = inp.type === 'checkbox' ? inp.checked : inp.value;
+    data[inp.dataset.k] = fieldValue(inp);
   });
   const normalized = normalizeAction(data);
   if (normalized.type === 'modbus_write') {
@@ -3912,7 +3918,9 @@ async function testActionRow(i) {
   const origText = btn ? btn.textContent : '';
   if (btn) { btn.textContent = '…'; btn.disabled = true; }
   try {
-    const resp = await API.testAction(normalized.type, normalized);
+    /* Saved secrets are filled in on the camera from this rule's action. */
+    const ruleId = editingRule && (editingRule.id || editingRule._secrets_from);
+    const resp = await API.testAction(normalized.type, normalized, ruleId ? { rule_id: ruleId, index: i } : null);
     const result = await resp.json().catch(() => ({}));
     if (resp.ok && result.success !== false) {
       toast(`Action ${i + 1} test: OK${result.message ? ' — ' + result.message : ''}`, 'success');
@@ -3935,9 +3943,25 @@ function collectRows(rows, prefix) {
     /* Editor-only state (e.g. _adding, _dataTypes) has no input; keep it */
     for (const k of Object.keys(_)) if (k.startsWith('_')) data[k] = _[k];
     el.querySelectorAll('[data-k]').forEach(inp => {
-      data[inp.dataset.k] = inp.type === 'checkbox' ? inp.checked : inp.value;
+      data[inp.dataset.k] = fieldValue(inp);
     });
     return data;
+  });
+}
+
+/* Secrets come from the camera as SECRET_MASK and are shown as empty fields;
+ * left empty they are sent back as the placeholder, which keeps the saved value. */
+const SECRET_MASK = '__REDACTED__';
+function fieldValue(inp) {
+  if (inp.type === 'checkbox') return inp.checked;
+  return inp.dataset.secret === 'saved' && inp.value === '' ? SECRET_MASK : inp.value;
+}
+function hideSavedSecrets(root) {
+  root.querySelectorAll('input[data-k], textarea[data-k]').forEach(inp => {
+    if (inp.value !== SECRET_MASK) return;
+    inp.value = '';
+    inp.dataset.secret = 'saved';
+    inp.placeholder = 'Saved on the camera (leave empty to keep)';
   });
 }
 
@@ -4379,6 +4403,7 @@ async function saveRule() {
     max_exec_period:  document.getElementById('f-maxex-period').value       || '',
     trigger_window:   triggerLogic === 'AND' ? (parseInt(document.getElementById('f-trigger-window').value) || 0) : 0,
   };
+  if (editingRule && !editingRule.id && editingRule._secrets_from) rule._secrets_from = editingRule._secrets_from;
 
   try {
     if (editingRule && editingRule.id) {

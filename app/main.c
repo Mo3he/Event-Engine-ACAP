@@ -680,6 +680,9 @@ static void HTTP_Rules(HttpResponse* resp, const HttpRequest* req) {
                     Http_Respond_Error(resp, 500, "Failed to serialize rule");
                 }
             } else {
+                /* The editor loads rules here: secrets stay on the camera
+                 * unless asked for; saving the placeholder keeps them. */
+                if (!want_secrets(req)) RuleSecrets_Mask(rule);
                 Http_Respond_JSON(resp, rule);
             }
 
@@ -824,8 +827,14 @@ static void HTTP_Rules(HttpResponse* resp, const HttpRequest* req) {
             if (id) free(id);
             const char* body_id = cJSON_GetStringValue(cJSON_GetObjectItem(body, "id"));
             int exists = body_id && RuleEngine_Exists(body_id);
+            /* A duplicated rule names its source, whose secrets it keeps. */
+            char* from = cJSON_GetStringValue(cJSON_GetObjectItem(body, "_secrets_from"))
+                             ? strdup(cJSON_GetStringValue(cJSON_GetObjectItem(body, "_secrets_from"))) : NULL;
+            cJSON_DeleteItemFromObject(body, "_secrets_from");
             cJSON* secrets_report = cJSON_CreateObject();
-            restore_rule_secrets(body, exists ? body_id : NULL, secrets_report);
+            restore_rule_secrets(body, exists ? body_id : (from && RuleEngine_Exists(from) ? from : NULL),
+                                 secrets_report);
+            free(from);
             char error[256] = "";
             if (!validate_rule_json(body, error, sizeof(error))) {
                 cJSON_Delete(secrets_report);
@@ -904,6 +913,27 @@ static void HTTP_Actions(HttpResponse* resp, const HttpRequest* req) {
             cJSON_Delete(body);
             Http_Respond_Error(resp, 400, "Missing 'type' or 'config'");
             return;
+        }
+
+        /* A test from the rule editor sends masked secrets; use the saved
+         * ones of the same action (rule_id, index). */
+        const char* rule_id = cJSON_GetStringValue(cJSON_GetObjectItem(body, "rule_id"));
+        cJSON* index = cJSON_GetObjectItem(body, "index");
+        if (rule_id && cJSON_IsNumber(index)) {
+            cJSON* stored = RuleEngine_Get(rule_id);
+            cJSON* stored_actions = stored ? cJSON_GetObjectItem(stored, "actions") : NULL;
+            cJSON* one = stored_actions ? cJSON_GetArrayItem(stored_actions, index->valueint) : NULL;
+            cJSON* wrap = cJSON_CreateObject();
+            cJSON* list = cJSON_AddArrayToObject(wrap, "actions");
+            cJSON_AddItemToArray(list, cJSON_DetachItemFromObject(body, "config"));
+            cJSON* stored_wrap = cJSON_CreateObject();
+            if (one) cJSON_AddItemToArray(cJSON_AddArrayToObject(stored_wrap, "actions"), cJSON_Duplicate(one, 1));
+            RuleSecrets_Restore(wrap, one ? stored_wrap : NULL, NULL, NULL);
+            cJSON_AddItemToObject(body, "config", cJSON_DetachItemFromArray(list, 0));
+            config = cJSON_GetObjectItem(body, "config");
+            cJSON_Delete(wrap);
+            cJSON_Delete(stored_wrap);
+            if (stored) cJSON_Delete(stored);
         }
 
         int ok = Actions_Test(type, config);
@@ -2261,6 +2291,7 @@ int main(void) {
     g_main_loop_run(main_loop);
 
     LOG("Shutting down %s", APP_PACKAGE);
+    AxEvents_Stopping();
     /* First, so no request runs against the modules being stopped. */
     Http_Stop();
     AxEvents_Fire_State("EngineReady", 0);

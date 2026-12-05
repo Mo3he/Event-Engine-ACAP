@@ -18,6 +18,8 @@ typedef void (*AxEvents_Callback)(cJSON* event, unsigned int subscription, void*
 /* Declares the events in settings/events.json. */
 int  AxEvents_Init(const char* app_name, const char* friendly_name);
 void AxEvents_Set_Callback(AxEvents_Callback callback);
+/* Call when the main loop has ended, before the modules clean up. */
+void AxEvents_Stopping(void);
 void AxEvents_Cleanup(void);
 
 /* declaration: {"name": "...", "topic0": {"tns1": "Device"}, "topic1": {...}, ...}
