@@ -783,6 +783,7 @@ static int do_subscribe_all(int fd, SSL* ssl) {
 static void* worker_fn(void* arg) {
     (void)arg;
     int reconnect_delay = RECONNECT_DELAY_MIN;
+    unsigned backoff_gen = 0;   /* settings generation the backoff grew under */
     uint8_t recv_buf[MQTT_BUF_SIZE];
     int was_active = 0;   /* tried to connect since the last "stopped" entry */
 
@@ -804,6 +805,13 @@ static void* worker_fn(void* arg) {
         memcpy(&active, &cfg, sizeof(active));
         unsigned active_gen = cfg_gen;
         pthread_mutex_unlock(&cfg_lock);
+
+        /* New settings start a new backoff: failures with the old broker
+         * address or password say nothing about the new ones. */
+        if (active_gen != backoff_gen) {
+            reconnect_delay = RECONNECT_DELAY_MIN;
+            backoff_gen = active_gen;
+        }
 
         if (!active.enabled || !active.host[0]) {
             if (was_active) {

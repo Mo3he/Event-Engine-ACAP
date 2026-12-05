@@ -4,6 +4,12 @@
 
 ### Fixes in 1.11.2
 
+- **MQTT retries after a settings change:** while the broker could not be
+  reached, the wait between connection attempts doubled up to a minute, and
+  saving new MQTT settings did not reset it: after the first attempt with the
+  corrected address or password, each retry still waited up to a minute. New
+  settings now start again at 2 seconds.
+
 - **AOA Scenario trigger object-class filter:** a rule filtered to a class
   (Human, Car, ...) never fired, because the trigger read the class from an
   event field AOA no longer sends: AOA lists the detected classes in
