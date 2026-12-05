@@ -559,7 +559,8 @@ int Triggers_Subscribe_Rule(const char* rule_id, cJSON* triggers_array) {
             cJSON* sid_j = cJSON_GetObjectItem(trig, "scenario_id");
             s->aoa_scenario_id = sid_j ? (int)sid_j->valuedouble : 1;
             const char* oc = cJSON_GetStringValue(cJSON_GetObjectItem(trig, "object_class"));
-            snprintf(s->aoa_object_class, sizeof(s->aoa_object_class), "%s", oc ? oc : "");
+            snprintf(s->aoa_object_class, sizeof(s->aoa_object_class), "%s",
+                     oc && g_ascii_strcasecmp(oc, "any") != 0 ? oc : "");
 
             /* Build topic filter for Device1Scenario<N> */
             char scen_name[32];
@@ -697,6 +698,22 @@ int Triggers_Subscribe_Rule(const char* rule_id, cJSON* triggers_array) {
 
 /* Replace a subscription's cached data with the event's fields
  * (everything except the "event" path key). */
+/* AOA names the detected classes in classTypes ("human,car"); older AOA used reason. */
+static int aoa_event_has_class(cJSON* event, const char* cls) {
+    const char* keys[] = { "classTypes", "reason" };
+    for (size_t k = 0; k < sizeof(keys) / sizeof(keys[0]); k++) {
+        const char* v = cJSON_GetStringValue(cJSON_GetObjectItem(event, keys[k]));
+        if (!v) continue;
+        gchar** parts = g_strsplit(v, ",", -1);
+        int hit = 0;
+        for (gchar** p = parts; *p && !hit; p++)
+            hit = g_ascii_strcasecmp(g_strstrip(*p), cls) == 0;
+        g_strfreev(parts);
+        if (hit) return 1;
+    }
+    return 0;
+}
+
 static void cache_event(Subscription* s, cJSON* event) {
     cJSON_Delete(s->cached_data);
     s->cached_data = cJSON_CreateObject();
@@ -886,10 +903,8 @@ void Triggers_On_VAPIX_Event(cJSON* event, unsigned int subscription) {
                 Actions_Stop_Active_Siren(s->rule_id);
                 continue;
             }
-            if (s->aoa_object_class[0]) {
-                const char* reason = cJSON_GetStringValue(cJSON_GetObjectItem(event, "reason"));
-                if (!reason || strcmp(reason, s->aoa_object_class) != 0) continue;
-            }
+            if (s->aoa_object_class[0] && !aoa_event_has_class(event, s->aoa_object_class))
+                continue;
             cJSON* tdata = cJSON_CreateObject();
             cJSON_AddStringToObject(tdata, "type", "aoa_scenario");
             cJSON_AddNumberToObject(tdata, "scenario_id", s->aoa_scenario_id);

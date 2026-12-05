@@ -4,6 +4,12 @@
 
 ### Fixes in 1.11.2
 
+- **AOA Scenario trigger object-class filter:** a rule filtered to a class
+  (Human, Car, ...) never fired, because the trigger read the class from an
+  event field AOA no longer sends: AOA lists the detected classes in
+  `classTypes`. A rule set to *Any* in the editor never fired either: the
+  editor saves `"any"`, which was taken as a class name.
+
 - **Crash when stopping on AXIS OS 11.11:** stopping or restarting the app
   could crash it (a "pool" thread, signal 11) on AXIS OS 11.11, which unsubscribes
   from device events on a worker thread: the workers queued at shutdown ran after
