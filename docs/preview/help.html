@@ -1448,7 +1448,7 @@ spBv1.0/{group_id}/DBIRTH|DDATA|DDEATH|DCMD/{edge_node_id}/{device_id}</pre>
         <tr><td>GET / POST / DELETE</td><td><code>/certs</code></td><td><a href="#tls-certs">TLS profiles</a>. GET lists certificate details and <code>used_by</code> (never keys). POST <code>{name, ca, cert, key, passphrase, insecure}</code> creates or updates; omitted parts are kept, <code>""</code> removes one. DELETE <code>?name=</code> answers 409 while the profile is in use. Actions and the HTTP Check condition take <code>tls_profile</code>, as do <code>mqtt.tls_profile</code> and <code>smtp.tls_profile</code>.</td></tr>
         <tr><td>GET</td><td><code>/alertStream</code></td><td>Real-time multipart event stream. See below.</td></tr>
       </table>
-      <p>For interactive documentation, open <a href="swagger.html" target="_blank">API Docs</a>.</p>
+      <p>For interactive documentation, open <a href="https://petstore.swagger.io/?url=https://raw.githubusercontent.com/Mo3he/Event-Engine-ACAP/main/app/html/openapi.json" target="_blank" rel="noopener">API Docs</a>.</p>
 
       <h3 id="alert-stream">Alert Stream</h3>
       <p>A long-lived HTTP endpoint that streams rule-fire events in real-time as <code>multipart/mixed</code> JSON chunks. External software connects with Digest Auth and receives a new chunk every time a rule fires — with no polling required.</p>

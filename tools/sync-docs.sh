@@ -36,6 +36,8 @@ awk -v anchor="$anchor" '
 		print "      <a class=\"back-link\" href=\"https://github.com/Mo3he/Event-Engine-ACAP\">← Back to Repo</a>"
 		next
 	}
+	# swagger.html only exists on the device; the site links to the hosted API reference.
+	{ gsub(/href="swagger\.html" target="_blank"/, "href=\"https://petstore.swagger.io/?url=https://raw.githubusercontent.com/Mo3he/Event-Engine-ACAP/main/app/html/openapi.json\" target=\"_blank\" rel=\"noopener\"") }
 	{ print }
 ' "$src" >"$tmp"
 
