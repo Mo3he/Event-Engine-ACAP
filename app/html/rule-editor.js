@@ -1910,10 +1910,12 @@ function getTriggerTokens() {
   const tokens = ['{{trigger_json}}'];  /* always available — full trigger data as JSON */
   for (const t of triggerRows) {
     if (t.type === 'vapix_event') {
-      tokens.push('{{trigger.active}}');  /* present in most VAPIX events */
       const idx = findCatalogMatch(t);
       if (idx >= 0 && vapixEventCatalog[idx].dataKeys.length) {
         for (const k of vapixEventCatalog[idx].dataKeys) tokens.push(`{{trigger.${k}}}`);
+      } else {
+        /* Event's keys unknown: offer the common one (I/O ports use "state" instead) */
+        tokens.push('{{trigger.active}}');
       }
     } else if (t.type === 'mqtt_message') {
       tokens.push('{{trigger.topic}}', '{{trigger.payload}}');
