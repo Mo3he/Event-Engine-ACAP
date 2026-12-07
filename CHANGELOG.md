@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v1.11.4 - Rule list buttons stay in view; valid JSON from VAPIX event tokens
+
+### Fixes in 1.11.4
 
 - **Template tokens for VAPIX events:** the rule editor offered
   `{{trigger.active}}` for every VAPIX event, including events without that
