@@ -2,8 +2,6 @@
 
 ## Unreleased
 
-### Fixes
-
 - **Template tokens for VAPIX events:** the rule editor offered
   `{{trigger.active}}` for every VAPIX event, including events without that
   field, such as I/O port events, which use `state`. It expanded to nothing, so a
