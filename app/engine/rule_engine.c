@@ -259,7 +259,9 @@ static void on_trigger_fired(const char* rule_id, int trigger_index, cJSON* trig
     if (!cond_pass) {
         /* If a real trigger fired while the time window is closed, remember it so
          * we can re-attempt when the window reopens. */
-        if (!is_refire && r->has_time_window && r->cond_window_state == 0)
+        /* The window state is unknown (-1) right after a restart or rule load,
+         * until the next tick: count that as closed too. */
+        if (!is_refire && r->has_time_window && r->cond_window_state != 1)
             r->trigger_pending = 1;
         EventLog_Append(r->id, r->name, 0, "condition", trigger_data, 0, 0);
         pthread_mutex_unlock(&store_lock);
@@ -675,7 +677,9 @@ void RuleEngine_Tick(void) {
             ? Triggers_All_Currently_Active(r->id, -1)
             : Triggers_Any_Active(r->id);
 
-        if (prev == 1 && now_open == 0 && has_active)
+        /* Also on the first check after a load (prev -1): a trigger already
+         * active while the window is closed fires when it opens. */
+        if (prev != 0 && now_open == 0 && has_active)
             r->trigger_pending = 1;
 
         if (refire_ids && prev == 0 && now_open == 1 && r->trigger_pending &&

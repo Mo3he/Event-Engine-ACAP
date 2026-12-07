@@ -4,6 +4,12 @@
 
 ### Fixes in 1.11.2
 
+- **Time windows after a restart at night:** a rule whose trigger holds a
+  state (e.g. CO2 below a threshold) and whose time window was closed when the
+  rules were loaded (a restart, upgrade or rules restore at night) did not fire
+  when the window opened. The re-fire at the window's start now also covers a
+  trigger that became active before the engine had first checked the window.
+
 - **MQTT retries after a settings change:** while the broker could not be
   reached, the wait between connection attempts doubled up to a minute, and
   saving new MQTT settings did not reset it: after the first attempt with the
