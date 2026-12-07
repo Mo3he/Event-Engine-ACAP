@@ -15,6 +15,7 @@
 #include "event_log.h"
 #include "variables.h"
 #include "alert_stream.h"
+#include "runner.h"
 #include "../files.h"
 #include "../axevents.h"
 
@@ -170,6 +171,25 @@ static void rule_free_json(Rule* r) {
     r->actions_json    = NULL;
 }
 
+typedef struct {
+    char   rule_id[37];
+    cJSON* trigger_data;
+} RuleJob;
+
+static void rule_job_free(gpointer data) {
+    RuleJob* job = data;
+    cJSON_Delete(job->trigger_data);
+    g_free(job);
+}
+
+static void rule_job_run(gpointer data);
+
+static Rule* find_rule_locked(const char* id) {
+    for (int i = 0; i < rule_count; i++)
+        if (strcmp(rules[i].id, id) == 0) return &rules[i];
+    return NULL;
+}
+
 /*-----------------------------------------------------
  * Trigger fire callback (from triggers.c)
  * Called on GMainLoop thread.
@@ -215,6 +235,33 @@ static void on_trigger_fired(const char* rule_id, int trigger_index, cJSON* trig
         }
     }
 
+    pthread_mutex_unlock(&store_lock);
+
+    /* The rest (cooldown, limits, conditions, actions) runs on the rule's lane:
+     * conditions and actions may wait on devices, and must not hold up the
+     * main loop or other rules. */
+    RuleJob* job = g_new0(RuleJob, 1);
+    snprintf(job->rule_id, sizeof(job->rule_id), "%.36s", rule_id);
+    job->trigger_data = trigger_data ? cJSON_Duplicate(trigger_data, 1) : cJSON_CreateObject();
+    Runner_Post(job->rule_id, rule_job_run, job, rule_job_free);
+}
+
+static gboolean dispatch_rule_fired(gpointer data) {
+    Triggers_On_Rule_Fired(data);
+    return G_SOURCE_REMOVE;
+}
+
+/* On the rule's lane. */
+static void rule_job_run(gpointer data) {
+    RuleJob* job = data;
+    cJSON* trigger_data = job->trigger_data;
+    pthread_mutex_lock(&store_lock);
+    Rule* r = find_rule_locked(job->rule_id);
+    if (!r || !r->enabled) {
+        pthread_mutex_unlock(&store_lock);
+        return;
+    }
+
     /* Cooldown check */
     if (r->cooldown > 0 && r->last_fired > 0) {
         time_t now = time(NULL);
@@ -252,10 +299,21 @@ static void on_trigger_fired(const char* rule_id, int trigger_index, cJSON* trig
         }
     }
 
-    /* Condition evaluation */
+    /* Condition evaluation, without the store lock: a condition may ask a device */
     const char* ttype = trigger_data ? cJSON_GetStringValue(cJSON_GetObjectItem(trigger_data, "type")) : NULL;
     int is_refire = ttype && strcmp(ttype, "time_window_open") == 0;
-    int cond_pass = Conditions_Evaluate(r->conditions_json, r->condition_logic, trigger_data);
+    cJSON* conds = r->conditions_json ? cJSON_Duplicate(r->conditions_json, 1) : NULL;
+    int cond_logic = r->condition_logic;
+    pthread_mutex_unlock(&store_lock);
+    int cond_pass = Conditions_Evaluate(conds, cond_logic, trigger_data);
+    cJSON_Delete(conds);
+
+    pthread_mutex_lock(&store_lock);
+    r = find_rule_locked(job->rule_id);
+    if (!r || !r->enabled) {
+        pthread_mutex_unlock(&store_lock);
+        return;
+    }
     if (!cond_pass) {
         /* If a real trigger fired while the time window is closed, remember it so
          * we can re-attempt when the window reopens. */
@@ -278,7 +336,6 @@ static void on_trigger_fired(const char* rule_id, int trigger_index, cJSON* trig
     char rid_copy[37]; snprintf(rid_copy, sizeof(rid_copy), "%.36s", r->id);
     char rname_copy[128]; snprintf(rname_copy, sizeof(rname_copy), "%s", r->name);
     cJSON* actions_dup = cJSON_Duplicate(r->actions_json, 1);
-    cJSON* trigger_dup = trigger_data ? cJSON_Duplicate(trigger_data, 1) : cJSON_CreateObject();
     pthread_mutex_unlock(&store_lock);
 
     EventLog_Append(rid_copy, rname_copy, 1, NULL, trigger_data, 0, 0);
@@ -289,11 +346,11 @@ static void on_trigger_fired(const char* rule_id, int trigger_index, cJSON* trig
     AxEvents_Fire_JSON("RuleFired", fired_data);
     cJSON_Delete(fired_data);
 
-    Actions_Execute(rid_copy, actions_dup, trigger_dup);
-    Triggers_On_Rule_Fired(rid_copy);
+    Actions_Execute(rid_copy, actions_dup, trigger_data);
+    /* Rule-fired triggers live on the main loop. */
+    g_idle_add_full(G_PRIORITY_DEFAULT, dispatch_rule_fired, g_strdup(rid_copy), g_free);
 
     cJSON_Delete(actions_dup);
-    cJSON_Delete(trigger_dup);
 }
 
 /*-----------------------------------------------------
@@ -356,6 +413,7 @@ static void schedule_unsubscribe(const char* rule_id) {
  *-----------------------------------------------------*/
 
 int RuleEngine_Init(void) {
+    Runner_Start();
     pthread_mutex_lock(&store_lock);
     memset(rules, 0, sizeof(rules));
     rule_count = 0;
@@ -397,6 +455,7 @@ int RuleEngine_Init(void) {
 }
 
 void RuleEngine_Cleanup(void) {
+    Runner_Stop();
     pthread_mutex_lock(&store_lock);
     Triggers_Cleanup();
     for (int i = 0; i < rule_count; i++) rule_free_json(&rules[i]);
@@ -697,12 +756,9 @@ void RuleEngine_Tick(void) {
     free(refire_ids);
 }
 
-static int fire_rule(const char* id, cJSON* trigger_data, int check_conditions) {
+static int fire_rule_here(const char* id, cJSON* trigger_data, int check_conditions) {
     pthread_mutex_lock(&store_lock);
-    Rule* r = NULL;
-    for (int i = 0; i < rule_count; i++) {
-        if (strcmp(rules[i].id, id) == 0) { r = &rules[i]; break; }
-    }
+    Rule* r = find_rule_locked(id);
     if (!r) { pthread_mutex_unlock(&store_lock); return 0; }
 
     cJSON* actions_dup = cJSON_Duplicate(r->actions_json, 1);
@@ -732,12 +788,56 @@ static int fire_rule(const char* id, cJSON* trigger_data, int check_conditions) 
     return 1;
 }
 
+typedef struct {
+    char   rule_id[37];
+    cJSON* trigger_data;
+    int    result;
+} FireJob;
+
+static void fire_job_run(gpointer data) {
+    FireJob* job = data;
+    job->result = fire_rule_here(job->rule_id, job->trigger_data, 1);
+}
+
+static void fire_job_run_logged(gpointer data) {
+    FireJob* job = data;
+    fire_job_run(job);
+    if (job->result < 0)
+        LOG("run_rule: conditions of rule %s not met, actions skipped", job->rule_id);
+}
+
+static void fire_job_free(gpointer data) {
+    FireJob* job = data;
+    cJSON_Delete(job->trigger_data);
+    g_free(job);
+}
+
+/* Manual runs go through the rule's lane too, so they keep its order. From
+ * the HTTP API the caller waits for the result. From a rule's actions
+ * (run_rule) it is queued instead: waiting there could deadlock two rules
+ * that run each other; the result is logged and 1 returned. */
+static int fire_rule(const char* id, cJSON* trigger_data) {
+    if (!id) return 0;
+    FireJob* job = g_new0(FireJob, 1);
+    snprintf(job->rule_id, sizeof(job->rule_id), "%.36s", id);
+    job->trigger_data = trigger_data ? cJSON_Duplicate(trigger_data, 1) : NULL;
+    if (Runner_Current_Key()) {
+        if (!RuleEngine_Exists(id)) { fire_job_free(job); return 0; }
+        Runner_Post(job->rule_id, fire_job_run_logged, job, fire_job_free);
+        return 1;
+    }
+    Runner_Call(job->rule_id, fire_job_run, job);
+    int result = job->result;
+    fire_job_free(job);
+    return result;
+}
+
 int RuleEngine_Fire(const char* id, cJSON* trigger_data) {
-    return fire_rule(id, trigger_data, 1);
+    return fire_rule(id, trigger_data);
 }
 
 int RuleEngine_Run(const char* id, cJSON* trigger_data) {
-    return fire_rule(id, trigger_data, 1);
+    return fire_rule(id, trigger_data);
 }
 
 int RuleEngine_Count(void) {

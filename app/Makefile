@@ -2,6 +2,7 @@ PROG1 = acap_event_engine
 OBJS1 = main.c cJSON.c \
         http.c settings.c files.c device.c vapix.c axevents.c \
         engine/rule_engine.c \
+        engine/runner.c \
         engine/triggers.c \
         engine/conditions.c \
         engine/actions.c \

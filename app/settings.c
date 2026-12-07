@@ -1,3 +1,4 @@
+#include <glib.h>
 #include "settings.h"
 
 #include <stdlib.h>
@@ -12,9 +13,20 @@
 static cJSON* settings = NULL;
 static Settings_Callback on_change = NULL;
 static void (*secrets_hook)(cJSON* settings_copy) = NULL;
+/* Rules read settings on worker threads while the HTTP thread changes them.
+ * Recursive: change callbacks may read settings back. */
+static GRecMutex lock;
 
 cJSON* Settings_Get(void) {
     return settings;
+}
+
+cJSON* Settings_Copy(const char* key) {
+    g_rec_mutex_lock(&lock);
+    cJSON* item = settings ? cJSON_GetObjectItem(settings, key) : NULL;
+    cJSON* copy = item ? cJSON_Duplicate(item, 1) : NULL;
+    g_rec_mutex_unlock(&lock);
+    return copy;
 }
 
 int Settings_Save(void) {
@@ -66,6 +78,7 @@ static void post_settings(HttpResponse* response, const HttpRequest* request) {
         return;
     }
 
+    g_rec_mutex_lock(&lock);
     cJSON* change;
     cJSON_ArrayForEach(change, changes) {
         cJSON* current = cJSON_GetObjectItem(settings, change->string);
@@ -87,6 +100,7 @@ static void post_settings(HttpResponse* response, const HttpRequest* request) {
     cJSON_Delete(changes);
 
     Settings_Save();
+    g_rec_mutex_unlock(&lock);
     Http_Respond_Text(response, "Settings updated successfully");
 }
 

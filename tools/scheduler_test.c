@@ -16,6 +16,7 @@ static time_t fake_time(time_t* t) { if (t) *t = fake_now; return fake_now; }
 #undef time
 
 cJSON* Settings_Get(void) { return NULL; }
+cJSON* Settings_Copy(const char* key) { (void)key; return NULL; }
 void EventLog_Syslog(int priority, const char* source, const char* fmt, ...) {
     (void)priority; (void)source; (void)fmt;
 }

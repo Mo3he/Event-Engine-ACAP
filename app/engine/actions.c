@@ -26,6 +26,7 @@
 #include "../vapix.h"
 #include "../axevents.h"
 #include "../settings.h"
+#include "runner.h"
 
 #define LOG(fmt, args...)      syslog(LOG_INFO,    "actions: " fmt, ## args)
 #define LOG_WARN(fmt, args...) EventLog_Syslog(LOG_WARNING, "actions", fmt, ## args)
@@ -57,8 +58,22 @@ const char* Actions_Get_Last_Error(void) {
 
 static char g_socks5_proxy[256] = "";
 
+static GMutex proxy_lock;
+
 void Actions_Set_Proxy(const char* proxy) {
+    g_mutex_lock(&proxy_lock);
     snprintf(g_socks5_proxy, sizeof(g_socks5_proxy), "%s", proxy ? proxy : "");
+    g_mutex_unlock(&proxy_lock);
+}
+
+/* Actions run on several threads; curl copies the string. */
+static void curl_apply_proxy(CURL* curl) {
+    g_mutex_lock(&proxy_lock);
+    if (g_socks5_proxy[0]) {
+        curl_easy_setopt(curl, CURLOPT_PROXY, g_socks5_proxy);
+        curl_easy_setopt(curl, CURLOPT_PROXYTYPE, (long)CURLPROXY_SOCKS5_HOSTNAME);
+    }
+    g_mutex_unlock(&proxy_lock);
 }
 
 extern void RuleEngine_Dispatch_RuleFired(const char* rule_id);
@@ -90,12 +105,18 @@ static struct {
 } active_recordings[MAX_ACTIVE_RECORDINGS];
 static int active_recording_count = 0;
 
+/* Rules run on several threads (runner.c): state_lock guards the active
+ * recordings and while_active tables. It is never held over a request. */
+static GMutex state_lock;
+
 static void active_recording_store(const char* host, const char* diskid, const char* recording_id) {
     const char* h = host ? host : "";
+    g_mutex_lock(&state_lock);
     for (int i = 0; i < active_recording_count; i++) {
         if (strcmp(active_recordings[i].host, h) == 0 &&
             strcmp(active_recordings[i].diskid, diskid) == 0) {
             snprintf(active_recordings[i].recording_id, 64, "%s", recording_id);
+            g_mutex_unlock(&state_lock);
             return;
         }
     }
@@ -105,26 +126,31 @@ static void active_recording_store(const char* host, const char* diskid, const c
         snprintf(active_recordings[active_recording_count].recording_id,  64, "%s", recording_id);
         active_recording_count++;
     }
+    g_mutex_unlock(&state_lock);
 }
 
 static void active_recording_remove(const char* host, const char* diskid) {
     const char* h = host ? host : "";
+    g_mutex_lock(&state_lock);
     for (int i = 0; i < active_recording_count; i++) {
         if (strcmp(active_recordings[i].host, h) == 0 &&
             strcmp(active_recordings[i].diskid, diskid) == 0) {
             active_recordings[i] = active_recordings[--active_recording_count];
-            return;
+            break;
         }
     }
+    g_mutex_unlock(&state_lock);
 }
 
 static void active_recording_remove_by_id(const char* recording_id) {
+    g_mutex_lock(&state_lock);
     for (int i = 0; i < active_recording_count; i++) {
         if (strcmp(active_recordings[i].recording_id, recording_id) == 0) {
             active_recordings[i] = active_recordings[--active_recording_count];
-            return;
+            break;
         }
     }
+    g_mutex_unlock(&state_lock);
 }
 
 /* Generic "while_active" tracking — one entry per active rule/action pair */
@@ -152,6 +178,7 @@ static int while_active_count = 0;
 
 /* Register a while_active entry, replacing any existing one for the same rule and action type */
 static void while_active_register(WhileActiveEntry* e) {
+    g_mutex_lock(&state_lock);
     for (int i = 0; i < while_active_count; i++) {
         WhileActiveEntry* x = &while_active_entries[i];
         /* A rule may drive several overlays; each keeps its own undo entry. */
@@ -162,12 +189,15 @@ static void while_active_register(WhileActiveEntry* e) {
         if (strcmp(x->rule_id, e->rule_id) == 0 &&
             strcmp(x->atype,   e->atype)   == 0 && !other_overlay) {
             while_active_entries[i] = *e;
+            g_mutex_unlock(&state_lock);
             return;
         }
     }
-    if (while_active_count < MAX_WHILE_ACTIVE)
+    int full = while_active_count >= MAX_WHILE_ACTIVE;
+    if (!full)
         while_active_entries[while_active_count++] = *e;
-    else
+    g_mutex_unlock(&state_lock);
+    if (full)
         LOG_WARN("while_active table full (%d) — undo action will not be registered for rule %s", MAX_WHILE_ACTIVE, e->rule_id);
 }
 
@@ -234,28 +264,51 @@ static void while_active_undo(WhileActiveEntry* e) {
     }
 }
 
+/* On the rule's lane: take the rule's entries out, then undo them (requests)
+ * without the lock. */
+static void while_active_undo_rule(gpointer data) {
+    const char* rule_id = data;
+    WhileActiveEntry* undo = NULL;
+    int n = 0;
+    g_mutex_lock(&state_lock);
+    for (int i = 0; i < while_active_count; ) {
+        if (strcmp(while_active_entries[i].rule_id, rule_id) == 0) {
+            undo = realloc(undo, (size_t)(n + 1) * sizeof(*undo));
+            undo[n++] = while_active_entries[i];
+            while_active_entries[i] = while_active_entries[--while_active_count];
+        } else {
+            i++;
+        }
+    }
+    g_mutex_unlock(&state_lock);
+    for (int i = 0; i < n; i++)
+        while_active_undo(&undo[i]);
+    free(undo);
+}
+
 void Actions_Stop_Active_Siren(const char* rule_id) {
     if (!rule_id) return;
     /* Undo every while_active action for this rule; called when the backing trigger goes inactive. */
-    for (int i = 0; i < while_active_count; ) {
-        if (strcmp(while_active_entries[i].rule_id, rule_id) == 0) {
-            while_active_undo(&while_active_entries[i]);
-            while_active_entries[i] = while_active_entries[--while_active_count];
-        } else {
-            i++;
-        }
-    }
+    Runner_Post(rule_id, while_active_undo_rule, g_strdup(rule_id), g_free);
 }
 
 void Actions_ForEach_Active_Siren(int (*cb)(const char* rule_id, void* userdata), void* userdata) {
-    for (int i = 0; i < while_active_count; ) {
-        if (!cb(while_active_entries[i].rule_id, userdata)) {
-            while_active_undo(&while_active_entries[i]);
-            while_active_entries[i] = while_active_entries[--while_active_count];
-        } else {
-            i++;
-        }
+    char (*ids)[64] = NULL;
+    int n = 0;
+    g_mutex_lock(&state_lock);
+    if (while_active_count > 0)
+        ids = calloc((size_t)while_active_count, sizeof(*ids));
+    for (int i = 0; ids && i < while_active_count; i++) {
+        int seen = 0;
+        for (int j = 0; j < n; j++)
+            if (strcmp(ids[j], while_active_entries[i].rule_id) == 0) seen = 1;
+        if (!seen) g_strlcpy(ids[n++], while_active_entries[i].rule_id, sizeof(ids[0]));
     }
+    g_mutex_unlock(&state_lock);
+    for (int i = 0; i < n; i++)
+        if (!cb(ids[i], userdata))
+            Actions_Stop_Active_Siren(ids[i]);
+    free(ids);
 }
 
 void Actions_Init(void) {
@@ -769,10 +822,7 @@ static void curl_apply_base(CURL* curl, long timeout) {
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, timeout);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curl_discard);
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-    if (g_socks5_proxy[0]) {
-        curl_easy_setopt(curl, CURLOPT_PROXY, g_socks5_proxy);
-        curl_easy_setopt(curl, CURLOPT_PROXYTYPE, (long)CURLPROXY_SOCKS5_HOSTNAME);
-    }
+    curl_apply_proxy(curl);
 }
 
 /* Apply TLS options to a curl handle: a TLS profile and/or skipping server
@@ -1752,7 +1802,7 @@ static void action_recording(const char* rule_id, cJSON* cfg) {
                 if (_rh2) snprintf(ctx->host, sizeof(ctx->host), "%s", _rh2);
                 if (_ru2) snprintf(ctx->user, sizeof(ctx->user), "%s", _ru2);
                 if (_rp2) snprintf(ctx->pass, sizeof(ctx->pass), "%s", _rp2);
-                g_timeout_add_seconds((guint)dur_s, recording_stop_timeout_cb, ctx);
+                Runner_Timeout_Add_Seconds((guint)dur_s, recording_stop_timeout_cb, ctx, NULL);
             }
         }
     } else {
@@ -1962,7 +2012,7 @@ static OverlaySlot* overlay_slot_find(int kind, const char* host, int camera, co
 
 /* Remove the slot's overlay (if still ours) and forget the slot. Caller holds overlay_lock. */
 static void overlay_slot_release(OverlaySlot* s, const char* why) {
-    if (s->timer) { g_source_remove(s->timer); s->timer = 0; }
+    if (s->timer) { Runner_Timeout_Cancel(s->timer); s->timer = 0; }
     overlay_remove_owned(s, why);
     unsigned gen = s->gen;
     memset(s, 0, sizeof(*s));
@@ -2172,7 +2222,7 @@ static gpointer overlay_recover_thread(gpointer user_data) {
 static void overlay_init(void) {
     g_mutex_lock(&overlay_lock);
     for (int i = 0; i < MAX_OVERLAY_SLOTS; i++) {
-        if (overlay_slots[i].timer) g_source_remove(overlay_slots[i].timer);
+        if (overlay_slots[i].timer) Runner_Timeout_Cancel(overlay_slots[i].timer);
         memset(&overlay_slots[i], 0, sizeof(overlay_slots[i]));
         overlay_slots[i].identity = -1;
     }
@@ -2208,7 +2258,7 @@ void Actions_Overlay_Cleanup(void) {
     for (int i = 0; i < MAX_OVERLAY_SLOTS; i++) {
         OverlaySlot* s = &overlay_slots[i];
         if (!s->used) continue;
-        if (s->timer) { g_source_remove(s->timer); s->timer = 0; }
+        if (s->timer) { Runner_Timeout_Cancel(s->timer); s->timer = 0; }
         if (overlay_remove_owned(s, "Event Engine stopping") == -1) continue;
         unsigned gen = s->gen;
         memset(s, 0, sizeof(*s));
@@ -2404,14 +2454,13 @@ static void action_overlay(const char* rule_id, cJSON* cfg, cJSON* trigger_data,
     overlay_dirty = 1;
 
     /* Re-firing restarts the duration rather than letting the earlier timer end it. */
-    if (s->timer) { g_source_remove(s->timer); s->timer = 0; }
+    if (s->timer) { Runner_Timeout_Cancel(s->timer); s->timer = 0; }
     s->gen++;
     if (duration > 0) {
         OverlayTimer* t = g_new(OverlayTimer, 1);
         t->idx = (int)(s - overlay_slots);
         t->gen = s->gen;
-        s->timer = g_timeout_add_seconds_full(G_PRIORITY_DEFAULT, (guint)duration,
-                                              overlay_timer_cb, t, g_free);
+        s->timer = Runner_Timeout_Add_Seconds((guint)duration, overlay_timer_cb, t, g_free);
     }
     g_mutex_unlock(&overlay_lock);
 
@@ -2981,7 +3030,7 @@ static void io_output_post_restore(const char* host, const char* user, const cha
 
 static gboolean io_out_pending_cb(gpointer data) {
     IoOutPending* p = (IoOutPending*)data;
-    guint me = g_source_get_id(g_main_current_source());
+    guint me = Runner_Current_Timer();
     IoOutPending copy;
     int fire = 0;
     g_mutex_lock(&io_out_lock);
@@ -3048,7 +3097,7 @@ static int io_out_pending_claim(const char* host, const IoOutPort* ps, int n, in
         }
         p->n = w;
         if (w == 0) {
-            if (p->source) g_source_remove(p->source);
+            if (p->source) Runner_Timeout_Cancel(p->source);
             p->used = 0;
         }
     }
@@ -3074,7 +3123,7 @@ static void io_out_pending_add(const char* host, const char* user, const char* p
             snprintf(lone->user, sizeof(lone->user), "%s", user);
             snprintf(lone->pass, sizeof(lone->pass), "%s", pass);
             memcpy(lone->restore, restore, sizeof(IoOutPort) * (size_t)n);
-            g_timeout_add(ms, io_out_lone_cb, lone);
+            Runner_Timeout_Add(ms, io_out_lone_cb, lone, NULL);
         }
         return;
     }
@@ -3086,7 +3135,7 @@ static void io_out_pending_add(const char* host, const char* user, const char* p
     snprintf(p->pass, sizeof(p->pass), "%s", pass);
     p->n = n;
     memcpy(p->restore, restore, sizeof(IoOutPort) * (size_t)n);
-    p->source = g_timeout_add(ms, io_out_pending_cb, p);
+    p->source = Runner_Timeout_Add(ms, io_out_pending_cb, p, NULL);
     g_mutex_unlock(&io_out_lock);
 }
 
@@ -3761,9 +3810,7 @@ static size_t curl_read_buf(char* ptr, size_t sz, size_t n, void* ud) {
 
 /* email via SMTP. Server/credentials come from the global "smtp" settings;
  * the action only carries to, subject, body and attach_snapshot. */
-static void action_email(cJSON* cfg, cJSON* trigger_data) {
-    cJSON* _sett    = Settings_Get();
-    cJSON* smtp_cfg = _sett ? cJSON_GetObjectItem(_sett, "smtp") : NULL;
+static void action_email_smtp(cJSON* cfg, cJSON* trigger_data, cJSON* smtp_cfg) {
     const char* smtp_server = smtp_cfg ? cJSON_GetStringValue(cJSON_GetObjectItem(smtp_cfg, "server")) : NULL;
     const char* from     = smtp_cfg ? cJSON_GetStringValue(cJSON_GetObjectItem(smtp_cfg, "from"))   : NULL;
     if (!smtp_server || !smtp_server[0]) { LOG_ACTION_ERR("email: SMTP server not configured in settings"); return; }
@@ -3920,10 +3967,7 @@ static void action_email(cJSON* cfg, cJSON* trigger_data) {
     char errbuf[CURL_ERROR_SIZE] = "";
     curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, errbuf);
 
-    if (g_socks5_proxy[0]) {
-        curl_easy_setopt(curl, CURLOPT_PROXY, g_socks5_proxy);
-        curl_easy_setopt(curl, CURLOPT_PROXYTYPE, (long)CURLPROXY_SOCKS5_HOSTNAME);
-    }
+    curl_apply_proxy(curl);
 
     CURLcode res = tls_ok ? curl_easy_perform(curl) : CURLE_SSL_CERTPROBLEM;
     if (res != CURLE_OK && tls_ok) LOG_ACTION_ERR("email failed: %s", curl_err_text(res, errbuf));
@@ -3931,6 +3975,12 @@ static void action_email(cJSON* cfg, cJSON* trigger_data) {
     curl_slist_free_all(recipients);
     curl_easy_cleanup(curl);
     free(msg);
+}
+
+static void action_email(cJSON* cfg, cJSON* trigger_data) {
+    cJSON* smtp_cfg = Settings_Copy("smtp");
+    action_email_smtp(cfg, trigger_data, smtp_cfg);
+    cJSON_Delete(smtp_cfg);
 }
 
 /* telegram — Telegram Bot API sendMessage */
@@ -4077,10 +4127,7 @@ static void action_ftp_upload(cJSON* cfg, cJSON* trigger_data) {
         curl_easy_setopt(curl, CURLOPT_USERPWD, userpwd);
     }
 
-    if (g_socks5_proxy[0]) {
-        curl_easy_setopt(curl, CURLOPT_PROXY, g_socks5_proxy);
-        curl_easy_setopt(curl, CURLOPT_PROXYTYPE, (long)CURLPROXY_SOCKS5_HOSTNAME);
-    }
+    curl_apply_proxy(curl);
     /* use_tls: explicit FTPS (AUTH TLS) on an ftp:// URL; ftps:// is always TLS */
     if (cJSON_IsTrue(cJSON_GetObjectItem(cfg, "use_tls")))
         curl_easy_setopt(curl, CURLOPT_USE_SSL, (long)CURLUSESSL_ALL);
@@ -4156,6 +4203,17 @@ static void action_set_rule_enabled(cJSON* cfg) {
  * so subsequent actions in the same rule can use {{trigger.FIELD}} tokens.
  * Local: uses a passive subscription cache (registered at rule load time).
  * Remote: uses ONVIF PullPoint to get current event state from the device. */
+typedef struct {
+    cJSON* cfg;
+    cJSON* copy;
+} CachedQuery;
+
+static void copy_cached_trigger_data(gpointer data) {
+    CachedQuery* q = data;
+    cJSON* cached = Triggers_Get_Cached(q->cfg);
+    q->copy = cached ? cJSON_Duplicate(cached, 1) : NULL;
+}
+
 static void action_vapix_query(cJSON* cfg, cJSON* trigger_data) {
     char host[192]; const char* user; const char* pass;
     if (get_remote_target(cfg, host, sizeof(host), &user, &pass)) {
@@ -4182,8 +4240,10 @@ static void action_vapix_query(cJSON* cfg, cJSON* trigger_data) {
         return;
     }
 
-    /* ---- Local path: passive subscription cache ---- */
-    cJSON* cached = Triggers_Get_Cached(cfg);
+    /* ---- Local path: passive subscription cache (main-loop state, so copied there) ---- */
+    CachedQuery q = {cfg, NULL};
+    Runner_Main_Call(copy_cached_trigger_data, &q, 5000);
+    cJSON* cached = q.copy;
     if (!cached) {
         LOG_WARN("vapix_query: no cached data yet (event may not have fired since startup)");
         return;
@@ -4195,6 +4255,7 @@ static void action_vapix_query(cJSON* cfg, cJSON* trigger_data) {
         cJSON_DeleteItemFromObject(trigger_data, item->string);
         cJSON_AddItemToObject(trigger_data, item->string, cJSON_Duplicate(item, 1));
     }
+    cJSON_Delete(cached);
 }
 
 /* Finds the param.cgi slot <prefix><n> whose .Name is name (n < 32). A
@@ -4594,12 +4655,12 @@ static gboolean light_strobe_cb(gpointer user_data) {
         /* Light just turned off. Done if no more pulses remain. */
         if (ctx->pulses_left <= 0) { free(ctx); return G_SOURCE_REMOVE; }
         ctx->phase_off = 0;
-        g_timeout_add((guint)ctx->gap_ms, light_strobe_cb, ctx);
+        Runner_Timeout_Add((guint)ctx->gap_ms, light_strobe_cb, ctx, NULL);
     } else {
         /* Light just turned on (a new pulse). Turn off after on_ms. */
         ctx->pulses_left--;
         ctx->phase_off = 1;
-        g_timeout_add((guint)ctx->on_ms, light_strobe_cb, ctx);
+        Runner_Timeout_Add((guint)ctx->on_ms, light_strobe_cb, ctx, NULL);
     }
     return G_SOURCE_REMOVE;
 }
@@ -4680,7 +4741,7 @@ static void action_light_control(cJSON* cfg) {
             ctx->gap_ms      = gap_ms;
             ctx->pulses_left = count - 1; /* first pulse already emitted */
             ctx->phase_off   = 1;         /* next edge turns the light off */
-            g_timeout_add((guint)on_ms, light_strobe_cb, ctx);
+            Runner_Timeout_Add((guint)on_ms, light_strobe_cb, ctx, NULL);
         }
     }
 }
@@ -5000,6 +5061,10 @@ void Actions_Digest_Rule_Changed(const char* rule_id, cJSON* actions) {
 }
 
 /* Called from the 1 s Engine_Tick timer in main.c */
+static void digest_deliver_job(gpointer data) {
+    digest_deliver(data);
+}
+
 void Actions_Digest_Tick(void) {
     time_t now = time(NULL);
     cJSON* due[MAX_DIGEST_BUFFERS];
@@ -5014,7 +5079,7 @@ void Actions_Digest_Tick(void) {
     }
     g_mutex_unlock(&digest_lock);
     for (int i = 0; i < ndue; i++)
-        digest_deliver(due[i]);
+        Runner_Post("_digest_", digest_deliver_job, due[i], NULL);
 }
 
 /* A value to write as text: templates expanded, numbers as written. */
@@ -5210,7 +5275,7 @@ static void execute_from_ex(const char* rule_id, cJSON* actions_array,
             snprintf(ctx->rule_id, sizeof(ctx->rule_id), "%s", rule_id ? rule_id : "");
             ctx->remaining_actions = remaining;
             ctx->trigger_data = trigger_data ? cJSON_Duplicate(trigger_data, 1) : cJSON_CreateNull();
-            g_timeout_add_seconds((guint)seconds, delay_resume, ctx);
+            Runner_Timeout_Add_Seconds((guint)seconds, delay_resume, ctx, NULL);
             return; /* stop synchronous execution */
         }
 
@@ -5233,7 +5298,7 @@ static void execute_from_ex(const char* rule_id, cJSON* actions_array,
                 ctx->d.remaining_actions = remaining;
                 ctx->d.trigger_data = cJSON_Duplicate(trigger_data, 1);
                 ctx->attempt = attempt + 1;
-                g_timeout_add_seconds(1, alpv_retry_resume, ctx);
+                Runner_Timeout_Add_Seconds(1, alpv_retry_resume, ctx, NULL);
                 return; /* resume from this action once ALPV has saved the image */
             }
             if (!b64 && car_id)
@@ -5295,8 +5360,7 @@ void Actions_Execute(const char* rule_id, cJSON* actions_array, cJSON* trigger_d
     execute_from(rule_id, actions_array, 0, trigger_data);
 }
 
-int Actions_Test(const char* type, cJSON* config) {
-    if (!type || !config) return -1;
+static int actions_test_here(const char* type, cJSON* config) {
 
     cJSON* action = cJSON_Duplicate(config, 1);
     cJSON_DeleteItemFromObject(action, "type");
@@ -5321,4 +5385,30 @@ int Actions_Test(const char* type, cJSON* config) {
     cJSON_Delete(td);
     cJSON_Delete(arr);
     return failed ? -1 : 0;
+}
+
+typedef struct {
+    const char* type;
+    cJSON* config;
+    int result;
+    char error[sizeof(g_action_error)];
+} TestJob;
+
+static void test_job(gpointer data) {
+    TestJob* job = data;
+    job->result = actions_test_here(job->type, job->config);
+    snprintf(job->error, sizeof(job->error), "%s", g_action_error);
+}
+
+/* Runs on a worker like rule actions do (its own lane, so it never waits
+ * behind a rule); the error comes back to the caller's thread. */
+int Actions_Test(const char* type, cJSON* config) {
+    if (!type || !config) return -1;
+    static gint seq;
+    char lane[32];
+    snprintf(lane, sizeof(lane), "_test_%d", g_atomic_int_add(&seq, 1));
+    TestJob job = {type, config, -1, ""};
+    Runner_Call(lane, test_job, &job);
+    snprintf(g_action_error, sizeof(g_action_error), "%s", job.error);
+    return job.result;
 }

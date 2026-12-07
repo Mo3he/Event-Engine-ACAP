@@ -16,6 +16,7 @@
 #include "settings.h"
 #include "cJSON.h"
 #include "engine/rule_engine.h"
+#include "engine/runner.h"
 #include "engine/event_log.h"
 #include "engine/variables.h"
 #include "engine/triggers.h"
@@ -2294,6 +2295,9 @@ int main(void) {
     AxEvents_Stopping();
     /* First, so no request runs against the modules being stopped. */
     Http_Stop();
+    /* Rule work runs on worker threads: let the running jobs finish (a
+     * request waits at most its timeout) before their modules stop. */
+    Runner_Stop();
     AxEvents_Fire_State("EngineReady", 0);
     Actions_IoFlash_Stop_All();
     Actions_Overlay_Cleanup();

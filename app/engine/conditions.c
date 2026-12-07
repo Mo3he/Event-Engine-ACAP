@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include <glib.h>
 #include <time.h>
 #include <syslog.h>
 #include <curl/curl.h>
@@ -20,9 +21,12 @@
 #define LOG_WARN(fmt, args...) EventLog_Syslog(LOG_WARNING, "conditions", fmt, ## args)
 
 static char g_socks5_proxy[256] = "";
+static GMutex proxy_lock;
 
 void Conditions_Set_Proxy(const char* proxy) {
+    g_mutex_lock(&proxy_lock);
     snprintf(g_socks5_proxy, sizeof(g_socks5_proxy), "%s", proxy ? proxy : "");
+    g_mutex_unlock(&proxy_lock);
 }
 
 /* Forward declarations for remote helpers defined in the http_check section */
@@ -126,14 +130,14 @@ static int cond_day_night(cJSON* cfg) {
 
     /* 0/0 means "not set" (older templates saved it), same as astronomical triggers */
     if (lat == 0.0 && lon == 0.0) {
-        cJSON* sett = Settings_Get();
-        cJSON* eng = sett ? cJSON_GetObjectItem(sett, "engine") : NULL;
+        cJSON* eng = Settings_Copy("engine");
         if (eng) {
             cJSON* sl = cJSON_GetObjectItem(eng, "latitude");
             cJSON* so = cJSON_GetObjectItem(eng, "longitude");
             if (sl) lat = sl->valuedouble;
             if (so) lon = so->valuedouble;
         }
+        cJSON_Delete(eng);
     }
 
     int is_day = Scheduler_Is_Daytime(lat, lon,
@@ -719,10 +723,12 @@ static int cond_http_check(cJSON* cfg) {
             curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
         }
     }
+    g_mutex_lock(&proxy_lock);
     if (g_socks5_proxy[0]) {
         curl_easy_setopt(curl, CURLOPT_PROXY, g_socks5_proxy);
         curl_easy_setopt(curl, CURLOPT_PROXYTYPE, (long)CURLPROXY_SOCKS5_HOSTNAME);
     }
+    g_mutex_unlock(&proxy_lock);
 
     const char* method = cJSON_GetStringValue(cJSON_GetObjectItem(cfg, "method"));
     if (method && strcmp(method, "POST") == 0)

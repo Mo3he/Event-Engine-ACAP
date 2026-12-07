@@ -58,6 +58,9 @@ run gps_reader_test -std=gnu11 -Wall -Wextra -Werror $SAN $GIO_CFLAGS \
 run rule_secrets_test -std=c11 -Wall -Wextra -Werror $SAN -Iapp/engine \
 	tools/rule_secrets_test.c app/engine/rule_secrets.c app/cJSON.c -lm
 # shellcheck disable=SC2086
+run runner_test -std=gnu11 -Wall -Wextra -Werror $SAN -Iapp/engine $GIO_CFLAGS \
+	tools/runner_test.c app/engine/runner.c $GIO_LIBS
+# shellcheck disable=SC2086
 run http_server_test -std=gnu11 -Wall -Wextra -Werror $SAN $GIO_CFLAGS \
 	tools/http_server_test.c app/http.c app/cJSON.c $GIO_LIBS -lm
 

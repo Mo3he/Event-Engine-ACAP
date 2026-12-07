@@ -1,9 +1,18 @@
 # Changelog
 
-## v1.11.4 - Rule list buttons stay in view; valid JSON from VAPIX event tokens
+## v1.11.4 - Rules no longer wait for each other; rule list buttons stay in view
 
 ### Fixes in 1.11.4
 
+- **A rule waiting on a device or server no longer holds up the others:**
+  every rule's conditions and actions ran one after another on the engine's
+  main loop, so a request to a camera or server that did not answer (up to
+  its 10–30 s timeout) delayed every other rule, its timers and incoming
+  events; a recording action on a camera whose SD card had stopped
+  responding held up all rules. Each rule now runs on its own queue on a
+  pool of worker threads: a rule's actions keep their order, and a rule
+  waiting on a device only delays itself. Fire Now and Test Action wait for
+  the result as before.
 - **Template tokens for VAPIX events:** the rule editor offered
   `{{trigger.active}}` for every VAPIX event, including events without that
   field, such as I/O port events, which use `state`. It expanded to nothing, so a

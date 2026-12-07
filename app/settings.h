@@ -13,6 +13,8 @@ typedef void (*Settings_Callback)(const char* service, cJSON* data);
  * owned by this module. */
 cJSON* Settings_Init(Settings_Callback callback);
 cJSON* Settings_Get(void);
+/* A copy of one section (free with cJSON_Delete), safe from any thread. */
+cJSON* Settings_Copy(const char* key);
 int    Settings_Save(void);
 /* Adds secrets to a copy of the settings for GET /settings?include_secrets=1. */
 void   Settings_Set_Secrets_Hook(void (*hook)(cJSON* settings_copy));

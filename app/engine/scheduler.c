@@ -311,14 +311,14 @@ int Scheduler_Register(const char* rule_id, int trigger_index, cJSON* config) {
         double lon_val = lon_j ? lon_j->valuedouble : 0.0;
         /* Fall back to engine settings lat/lon if trigger doesn't specify them */
         if (lat_val == 0.0 && lon_val == 0.0) {
-            cJSON* sett = Settings_Get();
-            cJSON* eng = sett ? cJSON_GetObjectItem(sett, "engine") : NULL;
+            cJSON* eng = Settings_Copy("engine");
             if (eng) {
                 cJSON* elat = cJSON_GetObjectItem(eng, "latitude");
                 cJSON* elon = cJSON_GetObjectItem(eng, "longitude");
                 if (elat) lat_val = elat->valuedouble;
                 if (elon) lon_val = elon->valuedouble;
             }
+            cJSON_Delete(eng);
         }
         if (lat_val == 0.0 && lon_val == 0.0) {
             LOG_WARN("astronomical schedule has no lat/lon for rule %s — solar time may be wrong", rule_id);
