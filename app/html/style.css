@@ -267,7 +267,13 @@ a.tab-btn[href^="help"]        { --ico: url("data:image/svg+xml,%3Csvg xmlns='ht
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 20px;
+  /* Stays under the app header while a long rule list scrolls */
+  position: sticky;
+  top: var(--sticky-top, var(--header-h));
+  z-index: 50;
+  background: var(--bg);
+  padding: 12px 0;
+  margin: -12px 0 8px;
 }
 .rule-list-header h2, .event-log-header h2 { font-size: 20px !important; font-weight: 600; letter-spacing: -.01em; }
 
@@ -845,6 +851,8 @@ button:focus-visible, .btn:focus-visible, .tab-btn:focus-visible {
   .tab-btn { border-left: 0; border-bottom: 3px solid transparent; padding: 10px 12px; }
   .tab-btn.active { border-bottom-color: var(--signal); }
   .tab-content { grid-column: 1; grid-row: 3; padding: 20px 16px; }
+  /* Sticky rule-list header sits below the horizontal tab strip */
+  .rule-list-header { --sticky-top: calc(var(--header-h) + 44px); }
 }
 
 @media (max-width: 640px) {
@@ -853,6 +861,8 @@ button:focus-visible, .btn:focus-visible, .tab-btn:focus-visible {
   header h1 { font-size: 14px; }
   #tab-rules .rule-list-header { flex-wrap: wrap; gap: 8px; }
   #tab-rules .rule-list-header > div { flex-wrap: wrap; }
+  /* Wrapped onto several lines it would cover too much of a phone screen */
+  #tab-rules .rule-list-header { position: static; }
 
   /* Modal full-screen on mobile */
   .modal-overlay {

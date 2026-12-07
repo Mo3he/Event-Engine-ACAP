@@ -8,6 +8,15 @@
   payload like `{"state":{{trigger.active}}}` became the invalid JSON
   `{"state":}`. The editor now lists the event's own fields, and offers
   `{{trigger.active}}` only for events whose fields it doesn't know.
+- **Rules buttons hidden after scrolling:** since 1.11.2 the source-code footer
+  sat below the full-height page, so every page scrolled a little. Scrolled
+  down, the sidebar's Rules entry and the Export, Import, Templates and New
+  Rule buttons slid under the header. The link now sits at the bottom of the
+  Settings page, and the page only scrolls when its content needs it.
+- **Rule list buttons stay in view:** the search, tag filter and Export,
+  Import, Templates and New Rule buttons now stay at the top while a long rule
+  list scrolls (except on phone-sized screens, where they wrap onto several
+  lines).
 
 ## v1.11.3 - Time-window rules fire after a restart at night
 
