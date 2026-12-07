@@ -116,8 +116,9 @@ static int parse_cron(ScheduleEntry* e, const char* expr) {
 
     char* fields[5];
     int n = 0;
-    char* tok = strtok(buf, " ");
-    while (tok && n < 5) { fields[n++] = tok; tok = strtok(NULL, " "); }
+    char* strtok_save6 = NULL;
+    char* tok = strtok_r(buf, " ", &strtok_save6);
+    while (tok && n < 5) { fields[n++] = tok; tok = strtok_r(NULL, " ", &strtok_save6); }
     if (n != 5) return 0;
 
     long long tmp;
@@ -164,7 +165,7 @@ static int days_array_to_mask(cJSON* days) {
 #endif
 
 static int solar_event_local_sec(double lat, double lon, int event, time_t now, double* out) {
-    struct tm* gm = gmtime(&now);
+    struct tm tm_buf7; struct tm* gm = gmtime_r(&now, &tm_buf7);
     int doy = gm->tm_yday + 1; /* 1-366 */
 
     double lat_r = lat * M_PI / 180.0;
@@ -207,7 +208,7 @@ static int solar_event_local_sec(double lat, double lon, int event, time_t now, 
     }
 
     /* Convert UTC minutes to local seconds-of-day */
-    struct tm* local_tm = localtime(&now);
+    struct tm tm_buf8; struct tm* local_tm = localtime_r(&now, &tm_buf8);
     /* tm_gmtoff is POSIX extension (available on Linux) */
     long tz_offset_sec = local_tm->tm_gmtoff;
 
@@ -368,7 +369,7 @@ void Scheduler_Tick(void) {
     if (!fire_cb) return;
 
     time_t now = time(NULL);
-    struct tm* tm = localtime(&now);
+    struct tm tm_buf9; struct tm* tm = localtime_r(&now, &tm_buf9);
     int sod = tm->tm_hour * 3600 + tm->tm_min * 60 + tm->tm_sec;
     int dow = tm->tm_wday; /* 0=Sun */
 

@@ -29,6 +29,9 @@ typedef struct {
 
 static GMutex lock;
 static GHashTable* lanes;      /* key → Lane, only while it has work */
+/* id → GSource of each timer that has not fired, holding a ref: cancelling
+ * from a worker must not find a source the main loop is freeing. */
+static GHashTable* timers;
 static GThreadPool* pool;
 static gboolean stopping;
 static __thread const char* current_key;
@@ -195,15 +198,26 @@ static void timer_unref(gpointer data) {
     g_free(t);
 }
 
+static GSource* timer_forget(guint id) {
+    g_mutex_lock(&lock);
+    GSource* source = timers ? g_hash_table_lookup(timers, GUINT_TO_POINTER(id)) : NULL;
+    if (source) g_hash_table_steal(timers, GUINT_TO_POINTER(id));
+    g_mutex_unlock(&lock);
+    return source;
+}
+
 /* Main loop: hand the callback to its lane. */
 static gboolean timer_fired(gpointer data) {
     Timer* t = data;
+    guint id = g_source_get_id(g_main_current_source());
+    GSource* own = timer_forget(id);
+    if (own) g_source_unref(own);
     g_atomic_int_inc(&t->refs);
     Job* job = g_new0(Job, 1);
     job->fn = timer_job;
     job->data = t;
     job->destroy = timer_unref;
-    job->timer = g_source_get_id(g_main_current_source());
+    job->timer = id;
     post_job(t->key, job);
     return G_SOURCE_REMOVE;
 }
@@ -216,8 +230,13 @@ static guint timer_add(GSource* source, GSourceFunc fn, gpointer data, GDestroyN
     t->destroy = destroy;
     t->refs = 1;
     g_source_set_callback(source, timer_fired, t, timer_unref);
+    /* Attached and registered under the lock: timer_fired takes it too, so it
+     * always finds the entry. Nothing holding the lock waits on the main loop. */
+    g_mutex_lock(&lock);
+    if (!timers) timers = g_hash_table_new(g_direct_hash, g_direct_equal);
     guint id = g_source_attach(source, NULL);
-    g_source_unref(source);
+    g_hash_table_insert(timers, GUINT_TO_POINTER(id), source); /* takes our ref */
+    g_mutex_unlock(&lock);
     return id;
 }
 
@@ -231,8 +250,10 @@ guint Runner_Timeout_Add_Seconds(guint seconds, GSourceFunc fn, gpointer data, G
 
 void Runner_Timeout_Cancel(guint id) {
     if (!id) return;
-    GSource* source = g_main_context_find_source_by_id(NULL, id);
-    if (source) g_source_destroy(source);
+    GSource* source = timer_forget(id);
+    if (!source) return; /* fired already */
+    g_source_destroy(source);
+    g_source_unref(source);
 }
 
 typedef struct {

@@ -356,7 +356,7 @@ cJSON* EventLog_Get_For_Rule(const char* rule_id, int limit) {
 
 int EventLog_Count_Today(void) {
     time_t now = time(NULL);
-    struct tm* tm_now = localtime(&now);
+    struct tm tm_buf4; struct tm* tm_now = localtime_r(&now, &tm_buf4);
     int today_yday = tm_now->tm_yday;
     int today_year = tm_now->tm_year;
 
@@ -366,7 +366,7 @@ int EventLog_Count_Today(void) {
         int idx = (head - 1 - i + EVENT_LOG_SIZE) % EVENT_LOG_SIZE;
         if (!entries[idx].fired) continue;
         time_t ts = (time_t)entries[idx].timestamp;
-        struct tm* tm_e = localtime(&ts);
+        struct tm tm_buf5; struct tm* tm_e = localtime_r(&ts, &tm_buf5);
         if (tm_e->tm_yday == today_yday && tm_e->tm_year == today_year)
             cnt++;
     }

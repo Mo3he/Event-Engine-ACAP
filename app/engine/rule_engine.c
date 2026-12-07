@@ -174,6 +174,8 @@ static void rule_free_json(Rule* r) {
 typedef struct {
     char   rule_id[37];
     cJSON* trigger_data;
+    int    trigger_index;
+    time_t fired_at;
 } RuleJob;
 
 static void rule_job_free(gpointer data) {
@@ -205,26 +207,8 @@ static void on_trigger_fired(const char* rule_id, int trigger_index, cJSON* trig
         return;
     }
 
-    /* AND correlation — all triggers must fire within trigger_window seconds */
-    if (r->trigger_logic == 1 && r->trigger_count > 1) {
-        time_t now = time(NULL);
-        if (trigger_index >= 0 && trigger_index < r->trigger_count)
-            r->trigger_fired_at[trigger_index] = now;
-
-        int all_fired = 1;
-        for (int i = 0; i < r->trigger_count; i++) {
-            if (r->trigger_fired_at[i] == 0) { all_fired = 0; break; }
-            if (r->trigger_window > 0 &&
-                (now - r->trigger_fired_at[i]) > r->trigger_window) {
-                all_fired = 0; break;
-            }
-        }
-        if (!all_fired) {
-            EventLog_Append(r->id, r->name, 0, "trigger_and_pending", trigger_data, 0, 0);
-            pthread_mutex_unlock(&store_lock);
-            return;
-        }
-    }
+    /* AND correlation (trigger_logic 1) is checked on the rule's lane, in
+     * order with the reset when the rule runs. */
 
     /* AND_ACTIVE — all triggers must be simultaneously in their active state */
     if (r->trigger_logic == 2 && r->trigger_count > 1) {
@@ -243,6 +227,8 @@ static void on_trigger_fired(const char* rule_id, int trigger_index, cJSON* trig
     RuleJob* job = g_new0(RuleJob, 1);
     snprintf(job->rule_id, sizeof(job->rule_id), "%.36s", rule_id);
     job->trigger_data = trigger_data ? cJSON_Duplicate(trigger_data, 1) : cJSON_CreateObject();
+    job->trigger_index = trigger_index;
+    job->fired_at = time(NULL);
     Runner_Post(job->rule_id, rule_job_run, job, rule_job_free);
 }
 
@@ -260,6 +246,27 @@ static void rule_job_run(gpointer data) {
     if (!r || !r->enabled) {
         pthread_mutex_unlock(&store_lock);
         return;
+    }
+
+    /* AND correlation — all triggers must fire within trigger_window seconds */
+    if (r->trigger_logic == 1 && r->trigger_count > 1) {
+        time_t now = job->fired_at;
+        if (job->trigger_index >= 0 && job->trigger_index < r->trigger_count)
+            r->trigger_fired_at[job->trigger_index] = now;
+
+        int all_fired = 1;
+        for (int i = 0; i < r->trigger_count; i++) {
+            if (r->trigger_fired_at[i] == 0) { all_fired = 0; break; }
+            if (r->trigger_window > 0 &&
+                (now - r->trigger_fired_at[i]) > r->trigger_window) {
+                all_fired = 0; break;
+            }
+        }
+        if (!all_fired) {
+            EventLog_Append(r->id, r->name, 0, "trigger_and_pending", trigger_data, 0, 0);
+            pthread_mutex_unlock(&store_lock);
+            return;
+        }
     }
 
     /* Cooldown check */

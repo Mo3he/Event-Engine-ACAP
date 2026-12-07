@@ -1543,7 +1543,8 @@ static void HTTP_RemoteCaps(HttpResponse* resp, const HttpRequest* req) {
     if (strcmp(query, "ptz") == 0) {
         char* raw = rc_get(host, user, pass, "/axis-cgi/com/ptz.cgi?query=presetposall");
         if (raw) {
-            char* line = strtok(raw, "\n");
+            char* strtok_save10 = NULL;
+            char* line = strtok_r(raw, "\n", &strtok_save10);
             cJSON* cur_ch = NULL;
             while (line) {
                 int ch = 0;
@@ -1560,7 +1561,7 @@ static void HTTP_RemoteCaps(HttpResponse* resp, const HttpRequest* req) {
                         if (presets) cJSON_AddItemToArray(presets, cJSON_CreateString(pname));
                     }
                 }
-                line = strtok(NULL, "\n");
+                line = strtok_r(NULL, "\n", &strtok_save10);
             }
             free(raw);
         }
@@ -1568,7 +1569,8 @@ static void HTTP_RemoteCaps(HttpResponse* resp, const HttpRequest* req) {
         char* raw = rc_get(host, user, pass, "/axis-cgi/param.cgi?action=list&group=MediaClip");
         if (raw) {
             cJSON* byid = cJSON_CreateObject();
-            char* line = strtok(raw, "\n");
+            char* strtok_save11 = NULL;
+            char* line = strtok_r(raw, "\n", &strtok_save11);
             while (line) {
                 char key[32], prop[32], val[256];
                 if (sscanf(line, "root.MediaClip.%31[^.].%31[^=]=%255[^\r\n]", key, prop, val) == 3) {
@@ -1577,7 +1579,7 @@ static void HTTP_RemoteCaps(HttpResponse* resp, const HttpRequest* req) {
                     if (strcmp(prop, "Name") == 0) cJSON_AddStringToObject(obj, "name", val);
                     if (strcmp(prop, "Type") == 0) cJSON_AddStringToObject(obj, "type", val);
                 }
-                line = strtok(NULL, "\n");
+                line = strtok_r(NULL, "\n", &strtok_save11);
             }
             free(raw);
             cJSON* child;
@@ -1625,7 +1627,8 @@ static void HTTP_RemoteCaps(HttpResponse* resp, const HttpRequest* req) {
     } else if (strcmp(query, "guardtour") == 0) {
         char* raw = rc_get(host, user, pass, "/axis-cgi/param.cgi?action=list&group=GuardTour");
         if (raw) {
-            char* line = strtok(raw, "\n");
+            char* strtok_save12 = NULL;
+            char* line = strtok_r(raw, "\n", &strtok_save12);
             while (line) {
                 int gid; char gname[256];
                 if (sscanf(line, "root.GuardTour.G%d.Name=%255[^\r\n]", &gid, gname) == 2 && gname[0]) {
@@ -1634,7 +1637,7 @@ static void HTTP_RemoteCaps(HttpResponse* resp, const HttpRequest* req) {
                     cJSON_AddStringToObject(item, "name", gname);
                     cJSON_AddItemToArray(result, item);
                 }
-                line = strtok(NULL, "\n");
+                line = strtok_r(NULL, "\n", &strtok_save12);
             }
             free(raw);
         }
@@ -1765,7 +1768,8 @@ static void HTTP_RemoteCaps(HttpResponse* resp, const HttpRequest* req) {
         /* Return all parameter names from the remote device for datalist autocomplete */
         char* raw = rc_get(host, user, pass, "/axis-cgi/param.cgi?action=list");
         if (raw) {
-            char* line = strtok(raw, "\n");
+            char* strtok_save13 = NULL;
+            char* line = strtok_r(raw, "\n", &strtok_save13);
             while (line) {
                 char* eq = strchr(line, '=');
                 if (eq && eq > line) {
@@ -1783,7 +1787,7 @@ static void HTTP_RemoteCaps(HttpResponse* resp, const HttpRequest* req) {
                         }
                     }
                 }
-                line = strtok(NULL, "\n");
+                line = strtok_r(NULL, "\n", &strtok_save13);
             }
             free(raw);
         }

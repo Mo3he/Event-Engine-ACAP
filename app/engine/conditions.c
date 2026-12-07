@@ -78,7 +78,7 @@ static int cond_time_window(cJSON* cfg) {
     int sod = Device_Seconds_Since_Midnight();
 
     time_t now = time(NULL);
-    struct tm* tm = localtime(&now);
+    struct tm tm_buf2; struct tm* tm = localtime_r(&now, &tm_buf2);
     int dow = tm->tm_wday; /* 0=Sun */
 
     if (days && cJSON_IsArray(days)) {
@@ -757,10 +757,11 @@ static int cond_http_check(cJSON* cfg) {
             strncpy(path_copy, json_path, sizeof(path_copy) - 1);
             path_copy[sizeof(path_copy) - 1] = '\0';
             cJSON* node = root;
-            char* token = strtok(path_copy, ".");
+            char* strtok_save3 = NULL;
+            char* token = strtok_r(path_copy, ".", &strtok_save3);
             while (token && node) {
                 node = cJSON_GetObjectItem(node, token);
-                token = strtok(NULL, ".");
+                token = strtok_r(NULL, ".", &strtok_save3);
             }
             if (!node) {
                 ok = 0; /* path not found */

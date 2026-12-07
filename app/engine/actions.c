@@ -1820,17 +1820,22 @@ static void action_recording(const char* rule_id, cJSON* cfg) {
             stopped = continuous_remove_ours(host, _ru ? _ru : "", _rp ? _rp : "", diskid);
             /* A record.cgi fallback recording (started because the continuous
              * profiles were all in use) is stopped with stop.cgi. */
+            char legacy_id[64] = "";
+            g_mutex_lock(&state_lock);
             for (int i = 0; i < active_recording_count; i++) {
                 if (strcmp(active_recordings[i].host, host ? host : "") == 0 &&
                     strcmp(active_recordings[i].diskid, diskid) == 0 &&
                     active_recordings[i].recording_id[0] &&
                     !recording_id_is_profile(active_recordings[i].recording_id)) {
-                    recording_stop_id(host, _ru ? _ru : "", _rp ? _rp : "",
-                                      active_recordings[i].recording_id);
-                    LOG("recording: stopped recording %s", active_recordings[i].recording_id);
-                    stopped++;
+                    g_strlcpy(legacy_id, active_recordings[i].recording_id, sizeof(legacy_id));
                     break;
                 }
+            }
+            g_mutex_unlock(&state_lock);
+            if (legacy_id[0]) {
+                recording_stop_id(host, _ru ? _ru : "", _rp ? _rp : "", legacy_id);
+                LOG("recording: stopped recording %s", legacy_id);
+                stopped++;
             }
         } else {
             char list_req[256];
@@ -1854,6 +1859,7 @@ static void action_recording(const char* rule_id, cJSON* cfg) {
                 LOG_WARN("recording: no active recordings found on disk %s host %s",
                          diskid, host ? host : "local");
             active_recording_remove(host ? host : "", diskid);
+            g_mutex_lock(&state_lock);
             for (int i = 0; i < while_active_count; i++) {
                 if (strcmp(while_active_entries[i].atype, "recording") == 0 &&
                     strcmp(while_active_entries[i].rule_id, rule_id ? rule_id : "") == 0) {
@@ -1861,6 +1867,7 @@ static void action_recording(const char* rule_id, cJSON* cfg) {
                     break;
                 }
             }
+            g_mutex_unlock(&state_lock);
         }
     }
 }
@@ -3067,6 +3074,7 @@ static void io_output_held_states(const char* host, const IoOutPort* ps, int n,
                 }
     }
     g_mutex_unlock(&io_out_lock);
+    g_mutex_lock(&state_lock);
     for (int i = 0; i < while_active_count; i++) {
         WhileActiveEntry* e = &while_active_entries[i];
         if (strcmp(e->atype, "io_output") != 0 || strcmp(e->remote_host, host) != 0) continue;
@@ -3077,6 +3085,7 @@ static void io_output_held_states(const char* host, const IoOutPort* ps, int n,
                     known[k] = 1;
                 }
     }
+    g_mutex_unlock(&state_lock);
 }
 
 /* Removes ps' ports from every other pending timed restore on host, so this
@@ -3236,7 +3245,8 @@ static int resolve_clip_id(const char* clip_name) {
     if (!resp) return -1;
     /* Parse lines like: root.MediaClip.M40.Name=Alarm */
     int found_id = -1;
-    char* line = strtok(resp, "\n");
+    char* strtok_save1 = NULL;
+    char* line = strtok_r(resp, "\n", &strtok_save1);
     int candidate_id = -1;
     while (line) {
         char* cr = strchr(line, '\r');
@@ -3261,7 +3271,7 @@ static int resolve_clip_id(const char* clip_name) {
                 }
             }
         }
-        line = strtok(NULL, "\n");
+        line = strtok_r(NULL, "\n", &strtok_save1);
     }
     free(resp);
     (void)candidate_id;
