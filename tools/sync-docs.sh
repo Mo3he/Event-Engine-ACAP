@@ -31,6 +31,26 @@ tmp=$(mktemp)
 trap 'rm -f "$tmp"' EXIT
 
 awk -v anchor="$anchor" '
+	# The published page gets search and social preview tags; the in-app page does not need them.
+	$0 == "  <title>Event Engine — User Manual</title>" {
+		print
+		site = "https://axis.mohome.net/Event-Engine-ACAP/"
+		desc = "Every Event Engine trigger, condition, action and setting, explained."
+		print "  <meta name=\"description\" content=\"" desc "\">"
+		print "  <link rel=\"canonical\" href=\"" site "help.html\">"
+		print "  <meta property=\"og:type\" content=\"website\">"
+		print "  <meta property=\"og:url\" content=\"" site "help.html\">"
+		print "  <meta property=\"og:title\" content=\"Event Engine — User Manual\">"
+		print "  <meta property=\"og:description\" content=\"" desc "\">"
+		print "  <meta property=\"og:image\" content=\"" site "og-help.jpg\">"
+		print "  <meta property=\"og:image:type\" content=\"image/jpeg\">"
+		print "  <meta property=\"og:image:width\" content=\"1200\">"
+		print "  <meta property=\"og:image:height\" content=\"630\">"
+		print "  <meta property=\"og:image:alt\" content=\"Event Engine user manual\">"
+		print "  <meta name=\"twitter:card\" content=\"summary_large_image\">"
+		print "  <meta name=\"twitter:image\" content=\"" site "og-help.jpg\">"
+		next
+	}
 	$0 == anchor {
 		print "      <a class=\"back-link\" href=\"use-cases.html\">Use Cases</a>"
 		print "      <a class=\"back-link\" href=\"https://github.com/Mo3he/Event-Engine-ACAP\">← Back to Repo</a>"
