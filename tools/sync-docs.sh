@@ -23,7 +23,7 @@ fi
 
 if ! grep -qF "$anchor" "$src"; then
 	echo "sync-docs: navigation anchor not found in $src" >&2
-	echo "sync-docs: update the anchor in tools/sync-docs.sh" >&2
+	echo 'sync-docs: update the anchor in tools/sync-docs.sh' >&2
 	exit 1
 fi
 
@@ -61,16 +61,16 @@ awk -v anchor="$anchor" '
 	{ print }
 ' "$src" >"$tmp"
 
-if [ "$1" = "--check" ]; then
+if [ "$1" = --check ]; then
 	if ! diff -u "$dst" "$tmp"; then
 		echo >&2
-		echo "sync-docs: docs/help.html is out of date with app/html/help.html" >&2
-		echo "sync-docs: run tools/sync-docs.sh and commit the result" >&2
+		echo 'sync-docs: docs/help.html is out of date with app/html/help.html' >&2
+		echo 'sync-docs: run tools/sync-docs.sh and commit the result' >&2
 		exit 1
 	fi
-	echo "sync-docs: docs/help.html is up to date"
+	echo 'sync-docs: docs/help.html is up to date'
 	exit 0
 fi
 
 cp "$tmp" "$dst"
-echo "sync-docs: regenerated docs/help.html from app/html/help.html"
+echo 'sync-docs: regenerated docs/help.html from app/html/help.html'

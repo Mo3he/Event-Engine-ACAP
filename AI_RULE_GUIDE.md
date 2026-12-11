@@ -71,9 +71,9 @@ HTTP Digest Auth (admin credentials). With curl, use `-u root:pass --anyauth`.
 
 ```bash
 curl -s -k -u root:pass --anyauth \
-  -X POST -H "Content-Type: application/json" \
+  -X POST -H 'Content-Type: application/json' \
   -d '@rule.json' \
-  "https://CAMERA_IP/local/acap_event_engine/rules"
+  'https://CAMERA_IP/local/acap_event_engine/rules'
 ```
 
 Response: `{"id":"<uuid>","status":"created"}`
@@ -82,27 +82,27 @@ Response: `{"id":"<uuid>","status":"created"}`
 
 ```bash
 curl -s -k -u root:pass --anyauth \
-  -X POST -H "Content-Type: application/json" \
+  -X POST -H 'Content-Type: application/json' \
   -d '@rule.json' \
-  "https://CAMERA_IP/local/acap_event_engine/rules?id=RULE_UUID"
+  'https://CAMERA_IP/local/acap_event_engine/rules?id=RULE_UUID'
 ```
 
 ### Bulk Import (curl)
 
 ```bash
 curl -s -k -u root:pass --anyauth \
-  -X POST -H "Content-Type: application/json" \
+  -X POST -H 'Content-Type: application/json' \
   -d '[{...rule1...}, {...rule2...}]' \
-  "https://CAMERA_IP/local/acap_event_engine/rules?action=import"
+  'https://CAMERA_IP/local/acap_event_engine/rules?action=import'
 ```
 
 ### Fire via Webhook (curl)
 
 ```bash
 curl -s -k -u root:pass --anyauth \
-  -X POST -H "Content-Type: application/json" \
+  -X POST -H 'Content-Type: application/json' \
   -d '{"token":"my-secret","payload":{"key":"value"}}' \
-  "https://CAMERA_IP/local/acap_event_engine/fire"
+  'https://CAMERA_IP/local/acap_event_engine/fire'
 ```
 
 ### Python Upload Example
@@ -1469,14 +1469,14 @@ All string fields in actions support `{{...}}` variable substitution:
 ### Get Settings
 
 ```bash
-curl -s -k -u root:pass --anyauth "https://CAMERA_IP/local/acap_event_engine/settings"
+curl -s -k -u root:pass --anyauth 'https://CAMERA_IP/local/acap_event_engine/settings'
 ```
 
 ### Configure MQTT
 
 ```bash
 curl -s -k -u root:pass --anyauth \
-  -X POST -H "Content-Type: application/json" \
+  -X POST -H 'Content-Type: application/json' \
   -d '{
     "mqtt": {
       "enabled": true,
@@ -1489,7 +1489,7 @@ curl -s -k -u root:pass --anyauth \
       "use_tls": false
     }
   }' \
-  "https://CAMERA_IP/local/acap_event_engine/settings"
+  'https://CAMERA_IP/local/acap_event_engine/settings'
 ```
 
 For a broker with a self-signed certificate, set `"use_tls": true` and
@@ -1509,8 +1509,8 @@ settings, so create them on each camera before importing rules that use them.
 # CA_FILE, CERT_FILE and KEY_FILE are PEM files
 jq -n --rawfile ca CA_FILE --rawfile cert CERT_FILE --rawfile key KEY_FILE \
   '{name: "upload-server", ca: $ca, cert: $cert, key: $key}' |
-curl -s -k -u root:pass --anyauth -X POST -H "Content-Type: application/json" \
-  --data-binary @- "https://CAMERA_IP/local/acap_event_engine/certs"
+curl -s -k -u root:pass --anyauth -X POST -H 'Content-Type: application/json' \
+  --data-binary @- 'https://CAMERA_IP/local/acap_event_engine/certs'
 ```
 
 Optional fields: `passphrase` (encrypted key) and `insecure: true` (don't verify
@@ -1523,7 +1523,7 @@ settings use it.
 
 ```bash
 curl -s -k -u root:pass --anyauth \
-  -X POST -H "Content-Type: application/json" \
+  -X POST -H 'Content-Type: application/json' \
   -d '{
     "smtp": {
       "server": "smtp.example.com:587",
@@ -1533,7 +1533,7 @@ curl -s -k -u root:pass --anyauth \
       "use_tls": true
     }
   }' \
-  "https://CAMERA_IP/local/acap_event_engine/settings"
+  'https://CAMERA_IP/local/acap_event_engine/settings'
 ```
 
 Optional: `"tls_insecure": true` for a mail server with a self-signed
@@ -1543,9 +1543,9 @@ certificate, and `"tls_profile": "NAME"` for its own CA or a client certificate.
 
 ```bash
 curl -s -k -u root:pass --anyauth \
-  -X POST -H "Content-Type: application/json" \
+  -X POST -H 'Content-Type: application/json' \
   -d '{"engine": {"latitude": 59.3293, "longitude": 18.0686}}' \
-  "https://CAMERA_IP/local/acap_event_engine/settings"
+  'https://CAMERA_IP/local/acap_event_engine/settings'
 ```
 
 ---

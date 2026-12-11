@@ -441,7 +441,7 @@ pip install paho-mqtt
 
 # Write a metric back to the device (fires a Sparkplug Command trigger)
 ./tools/sparkplug_host.py --broker 192.168.1.10 --group Building1 \
-    --node B8A44F000000 --write "Speaker/Play=true" --write-type Boolean
+    --node B8A44F000000 --write 'Speaker/Play=true' --write-type Boolean
 ```
 
 ### Delivery guarantees
@@ -534,7 +534,7 @@ camera's Apache proxy.
 
 ```bash
 curl --digest -u admin:pass -N \
-  "http://<camera-ip>/local/acap_event_engine/alertStream"
+  'http://<camera-ip>/local/acap_event_engine/alertStream'
 ```
 
 The first chunk arrives immediately on connect (`{"connected":true}`). Each
@@ -559,8 +559,8 @@ Trigger a rule from any external system:
 
 ```bash
 curl -u admin:pass -X POST \
-  "http://<camera-ip>/local/acap_event_engine/fire" \
-  -H "Content-Type: application/json" \
+  'http://<camera-ip>/local/acap_event_engine/fire' \
+  -H 'Content-Type: application/json' \
   -d '{"token": "my-secret-token", "payload": {"source": "doorbell"}}'
 ```
 

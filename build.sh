@@ -11,7 +11,7 @@ elif command -v podman &>/dev/null && podman info &>/dev/null 2>&1; then
 elif command -v docker &>/dev/null && docker info &>/dev/null 2>&1; then
 	CONTAINER_CMD=docker
 else
-	echo "ERROR: Neither podman nor docker is available/running."
+	echo 'ERROR: Neither podman nor docker is available/running.'
 	exit 1
 fi
 echo "Using: $CONTAINER_CMD"
@@ -43,5 +43,5 @@ all)
 	;;
 esac
 
-echo "=== Done ==="
+echo '=== Done ==='
 ls -lh *.eap

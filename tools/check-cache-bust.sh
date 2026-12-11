@@ -14,7 +14,7 @@ repo_root=$(
 )
 version=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$repo_root/app/manifest.json" | head -1)
 [ -n "$version" ] || {
-	echo "check-cache-bust: no version in app/manifest.json" >&2
+	echo 'check-cache-bust: no version in app/manifest.json' >&2
 	exit 1
 }
 

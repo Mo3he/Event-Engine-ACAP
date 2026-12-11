@@ -29,7 +29,7 @@ jobs:
       - name: Check the site's release version placeholder
         run: |
           grep -q 'id="relVersion">Latest release on GitHub<' docs/index.html || {
-            echo "docs/index.html: relVersion placeholder should match the release API fallback"
+            echo 'docs/index.html: relVersion placeholder should match the release API fallback'
             exit 1
           }
 
@@ -231,7 +231,7 @@ jobs:
           title=${heading#\#\# }
           title=${title:-$tag}
           awk -v h="$heading" '$0 == h {on=1; next} on && /^## v/ {exit} on' CHANGELOG.md > /tmp/notes.md
-          [ -s /tmp/notes.md ] || echo "Draft built from ${GITHUB_SHA}." > /tmp/notes.md
+          [ -s /tmp/notes.md ] || echo "Draft built from $GITHUB_SHA." > /tmp/notes.md
           ls -l releases
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" releases/*.eap --clobber

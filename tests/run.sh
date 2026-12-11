@@ -13,7 +13,7 @@ cd "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 CC=${CC:-cc}
 OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
-SAN="-fsanitize=address,undefined -fno-sanitize-recover=all"
+SAN='-fsanitize=address,undefined -fno-sanitize-recover=all'
 
 run() {
 	name=$1
@@ -27,7 +27,7 @@ run() {
 # Apache matches reverse-proxy paths as prefixes, so a UI file whose name
 # starts with an endpoint (settings.js and "settings") is sent to the app's
 # API instead of being served.
-echo "== UI files clear of the API paths"
+echo '== UI files clear of the API paths'
 for api in $(python3 -c 'import json; print(" ".join(e["apiPath"] for e in json.load(open("app/manifest.json"))["acapPackageConf"]["configuration"]["reverseProxy"]))'); do
 	for f in app/html/*; do
 		case "$(basename "$f")" in "$api"*)
@@ -68,7 +68,7 @@ if pkg-config --exists openssl; then
 	run certs_test -std=gnu11 -Wall -Wextra -Werror $SAN -Iapp/engine \
 		tools/certs_test.c app/engine/certs.c app/cJSON.c -lssl -lcrypto -lpthread
 else
-	echo "== certs_test skipped: OpenSSL headers not installed"
+	echo '== certs_test skipped: OpenSSL headers not installed'
 fi
 
-echo "== all unit tests passed"
+echo '== all unit tests passed'
