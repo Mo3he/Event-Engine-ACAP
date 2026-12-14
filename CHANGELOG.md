@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Removed two redundant null checks flagged by CodeQL (cpp/redundant-null-check-simple).
+
 ## v1.11.4 - Rules no longer wait for each other; rule list buttons stay in view
 
 ### Fixes in 1.11.4
