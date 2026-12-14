@@ -83,16 +83,14 @@ On firmware without the asynchronous event-unsubscribe API (including
 11.11.238), Event Engine uses the older API on a worker thread so rule saves
 do not block the main event loop.
 
-### Tested on
+Recording uses the Edge Storage continuous-recording API, and falls back to the
+legacy recording CGIs (not available on AXIS OS 13) on products that do not
+support continuous-recording profiles.
 
-Device tests of v1.11.1 (2026-12-02) on real cameras:
+AXIS OS 13 rejects unsigned apps by default, so an `.eap` you build yourself has
+to be signed, or installed with Developer Mode on.
 
-| Device | AXIS OS | Architecture | Result |
-|---|---|---|---|
-| AXIS P7304 Video Encoder | 11.11.238 | armv7hf | passed |
-| AXIS P3288-LV Dome Camera | 12.11.77 | aarch64 | passed |
-| AXIS D6310 Air Quality Sensor | 13.0.114 | aarch64 | passed |
-| AXIS M3098-LV Dome Camera | 13.0.114 | aarch64 | passed |
+Tested on AXIS OS 11.11, 12.11 and 13.
 
 ## Installation
 
@@ -635,26 +633,6 @@ Requires Docker or Podman. The build pulls `axisecp/acap-native-sdk:12.10.0`
 automatically and produces `.eap` files.
 
 ## Roadmap
-
-### AXIS OS 13 compatibility: verified (v1.9.14+)
-
-AXIS OS 13 introduces several breaking changes. Event
-Engine is built and validated against them, and has been verified running on
-AXIS OS 13.0.0 (aarch64) hardware (full details in the
-[migration notes](OS13_MIGRATION.md)):
-
-- **Rebuilt against the OS 13 SDK** (`acap-native-sdk:12.10.0`) for the 64-bit
-  `time_t` ABI break. Two toolchain symbol-version traps were pinned so the single
-  binary still runs on older firmware: GLib 2.76's `g_string_free_and_steal` and
-  glibc 2.42's `cfsetispeed`/`cfsetospeed`. Verified running on AXIS OS 11.11,
-  12.10, and 13.0 (aarch64).
-- **Recording migrated off `record/record.cgi` + `record/stop.cgi`** (removed in
-  OS 13) to the Edge Storage continuous-recording API, with an automatic fallback
-  to the legacy CGIs on products that don't support continuous-recording profiles.
-- **Manifest updated to schema v2** with a `compatibleOsVersions` declaration of
-  `11.11`-`13`.
-- **Remaining for production OS 13 use:** the `.eap` must be signed via the Axis
-  ACAP Portal (OS 13 rejects unsigned apps).
 
 ### Remote camera HTTPS support, added in v1.9.14
 
