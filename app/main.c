@@ -646,7 +646,7 @@ static void HTTP_Rules(HttpResponse* resp, const HttpRequest* req) {
         if (id && *id) {
             cJSON* rule = RuleEngine_Get(id);
             if (!rule) { 
-                if (id) free(id);
+                free(id);
                 if (action) free(action);
                 Http_Respond_Error(resp, 404, "Rule not found"); 
                 return; 
@@ -715,7 +715,7 @@ static void HTTP_Rules(HttpResponse* resp, const HttpRequest* req) {
             cJSON* body = get_body_json(req);
             if (!body) { 
                 Http_Respond_Error(resp, 400, "Invalid JSON body"); 
-                if (action) free(action);
+                free(action);
                 return; 
             }
 
