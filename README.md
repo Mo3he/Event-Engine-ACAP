@@ -120,8 +120,8 @@ The web UI is accessible at
 - **Event Log:** per-rule firing history with timestamps and result codes.
 - **Variables:** view and manage named variables and counters.
 - **Settings:** location (used for sunrise/sunset), SMTP configuration, MQTT
-  broker configuration, GPS/NMEA input, SOCKS5 proxy, device info, and
-  backup/restore.
+  broker configuration, Sparkplug B, GPS/NMEA input, TLS certificates, alert
+  stream, RS-485/serial gateway, SOCKS5 proxy, device info, and backup/restore.
 
 ## Triggers
 
@@ -346,7 +346,7 @@ The built-in MQTT client supports MQTT 3.1.1 with the following features:
 - Password stored separately from the API response and never exposed via GET
 
 Configure broker, port, credentials, client ID, and TLS/proxy settings in the
-**MQTT** tab.
+**Settings** tab, in the MQTT section.
 
 ## Sparkplug B
 
@@ -471,8 +471,8 @@ failover can leave a stale `NDEATH` undelivered.
 
 ## Use case templates
 
-The [`use-cases/`](use-cases/) directory contains 57 ready-to-import JSON rule
-templates across 8 categories:
+The [`use-cases/`](use-cases/) directory contains 61 ready-to-import JSON rule
+templates across 9 categories:
 
 1. **Notifications & Data:** sensor data to Power BI, InfluxDB, MQTT/Home
    Assistant; multi-platform motion alerts; daily activity digests
@@ -493,6 +493,8 @@ templates across 8 categories:
    alarm is active, or when a loud vehicle is detected at the same time; switch
    ALPV's own push (e.g. UTMC) on and off from an input; block-list plates to
    Milestone XProtect alarms
+9. **GPS / NMEA:** show the live GPS position and speed as a video overlay,
+   and clear it when GPS data goes stale
 
 Import a template: open the web UI -> Rules tab -> Import, or POST the JSON to
 `/local/acap_event_engine/rules?action=import`. See
@@ -564,12 +566,15 @@ curl -u admin:pass -X POST \
 
 ## Ports & security
 
-Event Engine does not open its own network ports. Its web UI and API are served
-through the camera's own web server and are **reverse-proxied through the camera's
-authentication** (Digest Auth, admin credentials). The internal alert-stream
-server binds to `localhost:2217` only. The optional MQTT client is outbound and
-supports TLS and a SOCKS5 proxy. HTTP Webhook triggers require a secret token plus
-admin-level camera credentials.
+Event Engine opens no network ports unless you turn on one of two settings. With
+**GPS / NMEA Input** set to a UDP or TCP listener, it listens on all interfaces
+(port `5010` by default). The **RS-485 / Serial Gateway** setting turns on the
+camera's own TCP serial server through PortManager (port `4001` by default).
+Its web UI and API are served through the camera's own web server and are
+**reverse-proxied through the camera's authentication** (Digest Auth, admin
+credentials). The internal alert-stream server binds to `localhost:2217` only.
+The optional MQTT client is outbound and supports TLS and a SOCKS5 proxy. HTTP
+Webhook triggers require a secret token plus admin-level camera credentials.
 
 ## Persistence
 
@@ -618,7 +623,7 @@ app/
     └── default_rules.json  # Example rules loaded on first run
 use-cases/
 ├── USE_CASES.md            # Detailed use-case descriptions
-└── templates/              # 57 ready-to-import JSON rule templates
+└── templates/              # 61 ready-to-import JSON rule templates
 ```
 
 ## Build from source
