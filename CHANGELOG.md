@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## v1.11.5 - Overlay text that changes every second no longer flashes
 
 ### Added
 
