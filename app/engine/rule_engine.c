@@ -394,13 +394,86 @@ static gboolean do_subscribe(gpointer data) {
     return G_SOURCE_REMOVE;
 }
 
-static void schedule_subscribe(const char* rule_id, cJSON* triggers) {
+/*-----------------------------------------------------
+ * Run a trigger change on the main loop and wait for it
+ *
+ * The trigger table belongs to the main loop. A rule saved through the API
+ * (HTTP thread) must be armed before the call answers: a webhook sent right
+ * after the save was missed when the main loop was busy (seen on a camera
+ * whose Object Analytics scene was busy). The caller waits up to 5 s; after
+ * that the change still runs, only later, as before.
+ *-----------------------------------------------------*/
+static pthread_t main_thread;
+static gint main_loop_started = 0;
+
+typedef struct {
+    GSourceFunc fn;
+    gpointer data;
+    GMutex m;
+    GCond c;
+    gboolean done, abandoned;
+} MainWork;
+
+static void main_work_free(MainWork* w) {
+    g_mutex_clear(&w->m);
+    g_cond_clear(&w->c);
+    g_free(w);
+}
+
+static gboolean main_work_run(gpointer p) {
+    MainWork* w = (MainWork*)p;
+    w->fn(w->data);
+    g_mutex_lock(&w->m);
+    w->done = TRUE;
+    gboolean abandoned = w->abandoned;
+    g_cond_signal(&w->c);
+    g_mutex_unlock(&w->m);
+    if (abandoned) main_work_free(w);
+    return G_SOURCE_REMOVE;
+}
+
+/* fn returns G_SOURCE_REMOVE and owns data. wait: 0 queues it (startup,
+ * before the loop runs), 1 runs it at once on the main thread or waits for
+ * it from any other thread. */
+static void on_main_loop(GSourceFunc fn, gpointer data, int wait) {
+    /* Default priority, not idle: a slow Modbus poll keeps the 1 s tick due
+     * all the time, and idle sources would then never run. */
+    if (!wait || !g_atomic_int_get(&main_loop_started)) {
+        g_idle_add_full(G_PRIORITY_DEFAULT, fn, data, NULL);
+        return;
+    }
+    if (pthread_equal(pthread_self(), main_thread)) {
+        fn(data);
+        return;
+    }
+    MainWork* w = g_new0(MainWork, 1);
+    w->fn = fn;
+    w->data = data;
+    g_mutex_init(&w->m);
+    g_cond_init(&w->c);
+    g_idle_add_full(G_PRIORITY_DEFAULT, main_work_run, w, NULL);
+    gint64 end = g_get_monotonic_time() + 5 * G_TIME_SPAN_SECOND;
+    g_mutex_lock(&w->m);
+    while (!w->done)
+        if (!g_cond_wait_until(&w->c, &w->m, end)) break;
+    gboolean done = w->done;
+    if (!done) w->abandoned = TRUE;
+    g_mutex_unlock(&w->m);
+    if (done) main_work_free(w);
+    else LOG("main loop busy: a rule's triggers are armed late");
+}
+
+static gboolean mark_main_loop_started(gpointer data) {
+    (void)data;
+    g_atomic_int_set(&main_loop_started, 1);
+    return G_SOURCE_REMOVE;
+}
+
+static void schedule_subscribe(const char* rule_id, cJSON* triggers, int wait) {
     SubscribeWork* w = malloc(sizeof(SubscribeWork));
     snprintf(w->rule_id, sizeof(w->rule_id), "%s", rule_id);
     w->triggers = cJSON_Duplicate(triggers, 1);
-    /* Default priority, not idle: a slow Modbus poll keeps the 1 s tick due
-     * all the time, and idle sources would then never run. */
-    g_idle_add_full(G_PRIORITY_DEFAULT, do_subscribe, w, NULL);
+    on_main_loop(do_subscribe, w, wait);
 }
 
 /* Unsubscribing touches the unlocked trigger table, so it must run on the main loop too. */
@@ -412,7 +485,7 @@ static gboolean do_unsubscribe(gpointer data) {
 
 static void schedule_unsubscribe(const char* rule_id) {
     char* copy = strdup(rule_id);
-    if (copy) g_idle_add_full(G_PRIORITY_DEFAULT, do_unsubscribe, copy, NULL);
+    if (copy) on_main_loop(do_unsubscribe, copy, 1);
 }
 
 /*-----------------------------------------------------
@@ -454,8 +527,11 @@ int RuleEngine_Init(void) {
 
     for (int i = 0; i < rule_count; i++) {
         if (rules[i].enabled)
-            schedule_subscribe(rules[i].id, rules[i].triggers_json);
+            schedule_subscribe(rules[i].id, rules[i].triggers_json, 0);
     }
+    /* Queued after the subscriptions above: from then on, API changes wait. */
+    main_thread = pthread_self();
+    g_idle_add_full(G_PRIORITY_DEFAULT, mark_main_loop_started, NULL, NULL);
 
     LOG("engine initialized with %d rules", rule_count);
     return 1;
@@ -583,7 +659,7 @@ int RuleEngine_Add(cJSON* rule_json, char* id_out_37) {
     int enabled = r->enabled;
     pthread_mutex_unlock(&store_lock);
 
-    if (enabled) schedule_subscribe(rid, triggers_dup);
+    if (enabled) schedule_subscribe(rid, triggers_dup, 1);
     cJSON_Delete(triggers_dup);
     return 1;
 }
@@ -615,7 +691,7 @@ int RuleEngine_Update(const char* id, cJSON* rule_json) {
             pthread_mutex_unlock(&store_lock);
 
             /* do_subscribe drops the old subscriptions first */
-            if (enabled) schedule_subscribe(id, triggers_dup);
+            if (enabled) schedule_subscribe(id, triggers_dup, 1);
             else         schedule_unsubscribe(id);
             cJSON_Delete(triggers_dup);
             Actions_IoFlash_Stop_Rule(id);
@@ -673,7 +749,7 @@ int RuleEngine_SetEnabled(const char* id, int enabled) {
             rules_save_locked();
             pthread_mutex_unlock(&store_lock);
 
-            if (enabled) schedule_subscribe(id, triggers_dup);
+            if (enabled) schedule_subscribe(id, triggers_dup, 1);
             else         schedule_unsubscribe(id);
             cJSON_Delete(triggers_dup);
             if (!enabled) Actions_IoFlash_Stop_Rule(id);

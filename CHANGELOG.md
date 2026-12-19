@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.11.5 - Overlay text that changes every second no longer flashes
+## v1.11.5 - Overlay text no longer flashes; a new rule is ready when it is saved
 
 ### Added
 
@@ -13,6 +13,11 @@
 
 ### Fixed
 
+- **A new or changed rule is ready when the save answers.** Its triggers were
+  armed a moment later on the app's main loop, so a webhook sent right after
+  the save could be missed while the camera was busy (seen on an AXIS
+  Q3538-LVE with a busy Object Analytics scene). Saving, importing, enabling
+  and deleting rules now wait for that, up to 5 seconds.
 - Removed two redundant null checks flagged by CodeQL (cpp/redundant-null-check-simple).
 
 ## v1.11.4 - Rules no longer wait for each other; rule list buttons stay in view
