@@ -48,6 +48,8 @@ run sparkplug_pb_test -std=c11 -Wall -Wextra -Werror $SAN -Iapp/engine \
 	tools/sparkplug_pb_test.c app/engine/sparkplug_pb.c
 run modbus_codec_test -std=c11 -Wall -Wextra -Werror $SAN -Iapp/engine \
 	tools/modbus_codec_test.c app/engine/modbus_codec.c app/cJSON.c -lm
+run overlay_dynamic_test -std=c11 -Wall -Wextra -Werror $SAN -Iapp/engine \
+	tools/overlay_dynamic_test.c app/engine/overlay_dynamic.c app/cJSON.c -lm
 run scheduler_test -std=gnu11 -Wall -Wextra -Werror $SAN \
 	tools/scheduler_test.c app/cJSON.c -lm
 run gps_nmea_test -std=c11 -Wall -Wextra -Werror $SAN -Iapp/engine \

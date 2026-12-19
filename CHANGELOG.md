@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Overlay Text: dynamic text slot.** The new `dynamic_index` option (1 to 16,
+  "Dynamic text slot" in the editor) creates the overlay once with the text
+  `#D<n>` and then sends each update with `dynamicoverlay.cgi?action=settext`.
+  Updating a text overlay with `setText` redraws it, which flashed at 1 s
+  updates (seen on an AXIS P1465-LE, AXIS OS 11.11); the dynamic text method
+  changes only the text. Rules without the option behave as before.
+
 ### Fixed
 
 - Removed two redundant null checks flagged by CodeQL (cpp/redundant-null-check-simple).

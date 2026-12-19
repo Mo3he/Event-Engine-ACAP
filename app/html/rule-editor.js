@@ -2530,6 +2530,10 @@ function actionFields(a, rowIdx) {
         <input type="number" data-k="font_size" min="16" max="200" value="${escHtml(a.font_size || '')}" placeholder="Default">
       </div>
       <div class="form-group" style="flex:0 0 130px;">
+        <label title="1 to 16. The overlay shows #D&lt;n&gt; and only its text is sent on each update, so it does not flash at fast updates.">Dynamic text slot</label>
+        <input type="number" data-k="dynamic_index" min="1" max="16" value="${escHtml(a.dynamic_index || '')}" placeholder="Off">
+      </div>
+      <div class="form-group" style="flex:0 0 130px;">
         <label>Background</label>
         <select data-k="bg_color">${overlayColorOptions(a.bg_color)}</select>
       </div>
@@ -4132,7 +4136,7 @@ function normalizeAction(a) {
                  'preset','port','state','clip_name','message','level','event_id','profile',
                  'seconds','name','value','delta','rule_id','cron','interval_seconds',
                  'schedule_type','time','counter_name','op','token','edge',
-                 'topic','payload','qos','position','text_color','font_size','bg_color','outline_color',
+                 'topic','payload','qos','position','text_color','font_size','bg_color','outline_color','dynamic_index',
                  'tour_id','parameter','mask_id','light_id','package','id','mode',
                  'webhook_url','title','theme_color','version','database','org','bucket',
                  'measurement','tags','fields','bot_token','chat_id','parse_mode',
@@ -4222,17 +4226,21 @@ function normalizeAction(a) {
     out.while_active = a.while_active === true;
   if (a.type === 'overlay_text' || a.type === 'overlay_image') {
     if (a.type === 'overlay_image') {
-      ['text_color', 'text', 'font_size', 'bg_color', 'outline_color'].forEach(k => delete out[k]);
+      ['text_color', 'text', 'font_size', 'bg_color', 'outline_color', 'dynamic_index'].forEach(k => delete out[k]);
       if (a.image) out.image = String(a.image).trim();
     }
     if (out.operation === 'clear') {
       ['text', 'image', 'duration', 'position', 'text_color', 'pos_x', 'pos_y',
-       'font_size', 'bg_color', 'outline_color'].forEach(k => delete out[k]);
+       'font_size', 'bg_color', 'outline_color', 'dynamic_index'].forEach(k => delete out[k]);
     } else {
       delete out.operation;
       if (out.font_size !== undefined) {
         const fs = parseInt(out.font_size);
         if (fs > 0) out.font_size = fs; else delete out.font_size;
+      }
+      if (out.dynamic_index !== undefined) {
+        const di = parseInt(out.dynamic_index);
+        if (di >= 1 && di <= 16) out.dynamic_index = di; else delete out.dynamic_index;
       }
       if (!(parseInt(a.duration) > 0)) out.while_active = a.while_active === true;
       if (out.position === 'custom') {

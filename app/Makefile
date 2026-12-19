@@ -18,7 +18,8 @@ OBJS1 = main.c cJSON.c \
         engine/gps_nmea.c \
         engine/gps.c \
         engine/certs.c \
-        engine/rule_secrets.c
+        engine/rule_secrets.c \
+        engine/overlay_dynamic.c
 PROGS = $(PROG1)
 
 PKGS = glib-2.0 gio-2.0 axevent

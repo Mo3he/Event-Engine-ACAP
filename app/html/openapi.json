@@ -967,6 +967,7 @@
               "font_size":    { "type": "integer", "minimum": 1, "description": "Optional text size in pixels (the camera's range, usually 16-200, is reported by getOverlayCapabilities). Not sent when unset: the camera's default.", "example": 110 },
               "bg_color":     { "type": "string", "enum": ["white", "black", "red", "transparent", "semiTransparent"], "description": "Optional background colour behind the text. Not sent when unset." },
               "outline_color": { "type": "string", "enum": ["white", "black", "red", "transparent", "semiTransparent"], "description": "Optional outline colour around the letters. Not sent when unset." },
+              "dynamic_index": { "type": "integer", "minimum": 1, "maximum": 16, "description": "Optional dynamic text slot. The overlay is created once showing #D<n>, and each update sends only the text with dynamicoverlay.cgi?action=settext, so it does not flash at fast updates. Each overlay needs its own slot. Position and style apply when the overlay is created. Off when unset.", "example": 2 },
               "while_active": { "type": "boolean", "default": false }
             }
           }

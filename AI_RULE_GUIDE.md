@@ -747,6 +747,7 @@ Supported by: `recording`, `overlay_text`, `overlay_image`, `ptz_preset`, `io_ou
 | `font_size` | integer | — | Optional text size in pixels (camera range, usually 16–200). Not sent when unset |
 | `bg_color` | string | — | Optional background colour, same values as `text_color`. Not sent when unset |
 | `outline_color` | string | — | Optional outline colour, same values as `text_color`. Not sent when unset |
+| `dynamic_index` | integer | — | Optional dynamic text slot, 1–16. The overlay is created once showing `#D<n>`; each update sends only the text (`dynamicoverlay.cgi?action=settext`), so it does not flash at fast updates (for example every second). Give each overlay its own slot. Position and style apply when the overlay is created; clear it to change them. Not sent when unset |
 | `while_active` | boolean | `false` | Auto-clear when trigger goes inactive |
 
 Event Engine only changes or removes overlays it created: before each update it

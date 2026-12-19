@@ -14,6 +14,7 @@
 #include "triggers.h"
 #include "variables.h"
 #include "gps.h"
+#include "overlay_dynamic.h"
 #include "mqtt_client.h"
 #include "sparkplug.h"
 #include "event_log.h"
@@ -2336,6 +2337,17 @@ static void action_overlay(const char* rule_id, cJSON* cfg, cJSON* trigger_data,
         if (full) { snprintf(full, n, "/etc/overlays/%s", text); free(text); text = full; }
     }
 
+    /* Dynamic text: the overlay shows the marker, the expanded text goes to settext. */
+    int dyn = kind == OVL_TEXT ? Overlay_Dynamic_Index(cfg) : 0;
+    char* message = NULL;
+    if (dyn) {
+        char marker[8];
+        snprintf(marker, sizeof(marker), "#D%d", dyn);
+        message = text;
+        text = strdup(marker);
+        if (!text) { free(message); return; }
+    }
+
     const char* position   = cJSON_GetStringValue(cJSON_GetObjectItem(cfg, "position"));
     const char* text_color = cJSON_GetStringValue(cJSON_GetObjectItem(cfg, "text_color"));
     if (!position)   position   = "topLeft";
@@ -2355,6 +2367,7 @@ static void action_overlay(const char* rule_id, cJSON* cfg, cJSON* trigger_data,
     if (!s) {
         g_mutex_unlock(&overlay_lock);
         free(text);
+        free(message);
         LOG_ACTION_ERR("%s: more than %d overlays in use, '%s' not shown", atype, MAX_OVERLAY_SLOTS, name);
         return;
     }
@@ -2376,7 +2389,9 @@ static void action_overlay(const char* rule_id, cJSON* cfg, cJSON* trigger_data,
 
     char* err = NULL;
     char sent_pos[48] = "";
-    for (int attempt = 0; attempt < 2; attempt++) {
+    /* An overlay already showing the marker needs no call: only its text changes. */
+    int attempts = (dyn && reuse && strcmp(s->text, text) == 0) ? 0 : 2;
+    for (int attempt = 0; attempt < attempts; attempt++) {
         cJSON* req = cJSON_CreateObject();
         cJSON_AddStringToObject(req, "apiVersion", "1.0");
         cJSON_AddStringToObject(req, "method", kind == OVL_IMAGE ? (reuse ? "setImage" : "addImage")
@@ -2442,12 +2457,33 @@ static void action_overlay(const char* rule_id, cJSON* cfg, cJSON* trigger_data,
         break;
     }
 
+    if (!err && dyn) {
+        char req[OVERLAY_TEXT_MAX * 3 + 96]; /* every byte may become %XX */
+        if (Overlay_Settext_Query(req, sizeof(req), dyn, camera, message) < 0) {
+            err = strdup("text too long");
+        } else {
+            char* resp = VAPIX_GET(cfg, req);
+            if (!resp) {
+                char why[CURL_ERROR_SIZE];
+                err = strdup(host[0] ? remote_failure_text(why, sizeof(why)) : "no response from the device");
+            } else {
+                if (strstr(resp, "\"error\"")) err = strdup(resp);
+                free(resp);
+            }
+        }
+        /* The overlay exists even if the text could not be sent: keep it, report it. */
+        if (err && s->identity >= 0) {
+            snprintf(s->text, sizeof(s->text), "%s", text);
+            overlay_dirty = 1;
+        }
+    }
     if (err) {
         if (s->identity < 0) overlay_slot_release(s, "failed");
         g_mutex_unlock(&overlay_lock);
         LOG_ACTION_ERR("%s: camera %d%s%s: %s", atype, camera, host[0] ? " on " : "", host, err);
         free(err);
         free(text);
+        free(message);
         return;
     }
     /* With "keep" the position of an updated overlay is unchanged, and that of a
@@ -2457,6 +2493,7 @@ static void action_overlay(const char* rule_id, cJSON* cfg, cJSON* trigger_data,
         snprintf(s->pos, sizeof(s->pos), "%s", sent_pos);
     snprintf(s->text, sizeof(s->text), "%s", text);
     free(text);
+    free(message);
     s->stale = 0;
     overlay_dirty = 1;
 
