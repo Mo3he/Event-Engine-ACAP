@@ -1,5 +1,36 @@
 # Changelog
 
+## v1.11.6 - Several Modbus RTU rules on one RS-485 bus; the serial server is limited to the camera
+
+### Security
+
+- **Configure RS-485 limits the serial server to this camera.** The
+  PortManager serial server (port 4001) has no login and accepted connections
+  from any address, so anyone who could reach the camera could read and write
+  the Modbus devices on the bus, such as a door relay. *Configure RS-485* now
+  also sets its allowed address to `127.0.0.1`, so only apps on the camera
+  can connect. Event Engine reads through it as before. Cameras set up with
+  an earlier version keep the open server until *Configure RS-485* is run
+  again.
+
+### Fixed
+
+- **Several Modbus RTU rules on one RS-485 bus.** When two or more Modbus
+  Read rules used the same Serial Gateway, every request after the first in
+  each poll timed out: the next request went out within a millisecond of the
+  previous reply, and the camera's serial server dropped it (seen on an AXIS
+  P7304, AXIS OS 11.11, with an Inveo RFID reader). Event Engine now waits
+  40 ms after each reply before it sends the next request on the same bus,
+  for Serial Gateway and direct RTU connections.
+
+### Changed
+
+- **Modbus error messages give the register range,** for example
+  `registers 0-8` instead of `register 0`, so it is clear which read failed.
+- **Docs:** the help page and AI rule guide say to use Serial Gateway for the
+  camera's RS-485 port. The port belongs to the camera's PortManager, so an
+  `rtu` connection to `/dev/ttyS1` cannot open it.
+
 ## v1.11.5 - Overlay text no longer flashes; a new rule is ready when it is saved
 
 ### Added
