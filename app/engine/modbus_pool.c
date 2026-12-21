@@ -50,6 +50,11 @@ __asm__(".symver cfsetospeed,cfsetospeed@GLIBC_2.4");
 #define MB_TIMEOUT_S     2   /* TCP socket timeout */
 #define MB_RTU_VTIME    10   /* termios VTIME units (0.1s each) → 1s */
 #define MB_RETRY_S       5   /* after a failed connect, wait before trying again */
+/* RTU silent interval after a reply before the next request on the same bus:
+ * at least 3.5 characters at 1200 baud, and long enough for an Axis PortManager
+ * serial server, which drops a request that arrives within about a millisecond
+ * of the reply it forwarded (seen on an AXIS P7304, AXIS OS 11.11). */
+#define MB_RTU_GAP_US   40000
 #define MB_QUEUE_MAX    64   /* queued writes; reads are one per trigger at most */
 
 #ifndef MSG_NOSIGNAL
@@ -72,6 +77,7 @@ struct mb_ctx {
     int    connected;
     gint64 retry_at;    /* monotonic s; no connect attempt before this */
     int    last_err;    /* errno of the failed connect */
+    gint64 quiet_until; /* RTU: monotonic us; no request before this */
     char   key[256];
 };
 
@@ -294,6 +300,16 @@ static int rtu_finish(int slave_id, const uint8_t* rbuf, int got,
     return 0;
 }
 
+/* RTU: keep the bus quiet for MB_RTU_GAP_US after the last reply. */
+static void rtu_wait_quiet(struct mb_ctx* c) {
+    gint64 wait = c->quiet_until - g_get_monotonic_time();
+    if (wait > 0) g_usleep((gulong)wait);
+}
+
+static void rtu_mark_quiet(struct mb_ctx* c) {
+    c->quiet_until = g_get_monotonic_time() + MB_RTU_GAP_US;
+}
+
 static int rtu_frame(int slave_id, const uint8_t* pdu, int pdu_len, uint8_t* frame) {
     frame[0] = (uint8_t)slave_id;
     memcpy(frame + 1, pdu, pdu_len);
@@ -310,6 +326,7 @@ static int rtu_request(struct mb_ctx* c, int slave_id,
                        uint8_t* resp_pdu, int* resp_pdu_len, mb_err_t* err) {
     uint8_t frame[260];
     int flen = rtu_frame(slave_id, pdu, pdu_len, frame);
+    rtu_wait_quiet(c);
     tcflush(c->fd, TCIOFLUSH);
     if (write(c->fd, frame, flen) != flen) return fail(err, MB_ERR_CONNECTION, errno ? errno : EIO);
     /* read response with timeout via VTIME */
@@ -322,6 +339,7 @@ static int rtu_request(struct mb_ctx* c, int slave_id,
         got += n;
         if (got >= 5 && got >= rtu_expected_len(rbuf)) break;
     }
+    rtu_mark_quiet(c);
     return rtu_finish(slave_id, rbuf, got, resp_pdu, resp_pdu_len, err);
 }
 
@@ -332,6 +350,7 @@ static int sgw_request(struct mb_ctx* c, int slave_id,
                        uint8_t* resp_pdu, int* resp_pdu_len, mb_err_t* err) {
     uint8_t frame[260];
     int flen = rtu_frame(slave_id, pdu, pdu_len, frame);
+    rtu_wait_quiet(c);
     if (send(c->fd, frame, flen, MSG_NOSIGNAL) != flen) return fail(err, MB_ERR_CONNECTION, errno ? errno : EIO);
     uint8_t rbuf[256];
     int got = 0;
@@ -343,6 +362,7 @@ static int sgw_request(struct mb_ctx* c, int slave_id,
         got += (int)n;
         if (got >= 5 && got >= rtu_expected_len(rbuf)) break;
     }
+    rtu_mark_quiet(c);
     return rtu_finish(slave_id, rbuf, got, resp_pdu, resp_pdu_len, err);
 }
 

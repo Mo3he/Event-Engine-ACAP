@@ -1437,12 +1437,15 @@ async function configureSerial() {
     });
     emit('OK');
 
-    emit('Enabling PortManager GenericTCPServer listener on port ' + port + '...');
+    emit('Enabling PortManager GenericTCPServer listener on port ' + port + ', for this camera only (127.0.0.1)...');
     await vapixParam({
       action: 'update',
       'PortManager.P0.GenericTCPServer.Enabled':          'yes',
       'PortManager.P0.GenericTCPServer.Listener.Enabled': 'yes',
-      'PortManager.P0.GenericTCPServer.Listener.Port':    String(port)
+      'PortManager.P0.GenericTCPServer.Listener.Port':    String(port),
+      /* Only apps on this camera: the server has no login, and anyone who can
+       * reach it can read and write the devices on the bus. */
+      'PortManager.P0.GenericTCPServer.AllowedIPAddresses': '127.0.0.1'
     });
     emit('OK');
 

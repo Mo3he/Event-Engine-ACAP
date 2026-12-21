@@ -569,7 +569,10 @@ curl -u admin:pass -X POST \
 Event Engine opens no network ports unless you turn on one of two settings. With
 **GPS / NMEA Input** set to a UDP or TCP listener, it listens on all interfaces
 (port `5010` by default). The **RS-485 / Serial Gateway** setting turns on the
-camera's own TCP serial server through PortManager (port `4001` by default).
+camera's own TCP serial server through PortManager (port `4001` by default),
+limited to connections from the camera itself (`127.0.0.1`): the server has no
+login. Before 1.11.6 it accepted connections from any address; run *Configure
+RS-485* again to limit it.
 Its web UI and API are served through the camera's own web server and are
 **reverse-proxied through the camera's authentication** (Digest Auth, admin
 credentials). The internal alert-stream server binds to `localhost:2217` only.

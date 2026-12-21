@@ -1263,9 +1263,14 @@ static void modbus_status(const mb_status_t* st) {
         int started = !d->failing;
         d->failing = 1;
         d->fail_count++;
-        LOG_WARN("Modbus %s %s slave %d, function %d, register %d: %s",
+        char regs[32];
+        if (st->count > 1)
+            snprintf(regs, sizeof(regs), "registers %d-%d", st->address, st->address + st->count - 1);
+        else
+            snprintf(regs, sizeof(regs), "register %d", st->address);
+        LOG_WARN("Modbus %s %s slave %d, function %d, %s: %s",
                  st->write ? "write to" : "read from", st->device, st->slave_id,
-                 st->function, st->address, msg);
+                 st->function, regs, msg);
         fire_modbus_error(st, 0, started, d->fail_count, msg);
     } else if (d->failing) {
         char msg[200];

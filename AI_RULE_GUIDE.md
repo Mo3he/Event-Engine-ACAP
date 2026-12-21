@@ -1900,7 +1900,7 @@ For a map, put `register`, `var`, `type`, `order`, and optional scaling fields i
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `connection_type` | `"tcp"` \| `"serial_gateway"` \| `"rtu"` | `"tcp"` | Transport type |
+| `connection_type` | `"tcp"` \| `"serial_gateway"` \| `"rtu"` | `"tcp"` | Transport type. For the camera's RS-485 port use `"serial_gateway"` with host `127.0.0.1` and port `4001` (Settings > Configure RS-485): the port belongs to the camera's PortManager, so `"rtu"` cannot open it |
 | `host` | string | `"127.0.0.1"` | TCP: hostname or IP of Modbus server |
 | `port` | integer | `502` | TCP: port number |
 | `device` | string | `"/dev/ttyS1"` | RTU: serial device path |
@@ -1984,7 +1984,7 @@ For multiple values, use `values` instead of `register` and `value`. Each entry 
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `connection_type` | `"tcp"` \| `"serial_gateway"` \| `"rtu"` | `"tcp"` | Transport type |
+| `connection_type` | `"tcp"` \| `"serial_gateway"` \| `"rtu"` | `"tcp"` | Transport type. For the camera's RS-485 port use `"serial_gateway"` with host `127.0.0.1` and port `4001` (Settings > Configure RS-485): the port belongs to the camera's PortManager, so `"rtu"` cannot open it |
 | `host` | string | `"127.0.0.1"` | TCP: hostname or IP |
 | `port` | integer | `502` | TCP: port number |
 | `device` | string | `"/dev/ttyS1"` | RTU: serial device path |
