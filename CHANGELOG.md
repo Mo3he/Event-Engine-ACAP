@@ -2,7 +2,7 @@
 
 ## v1.11.6 - Several Modbus RTU rules on one RS-485 bus; the serial server is limited to the camera
 
-### Security
+### Security in 1.11.6
 
 - **Configure RS-485 limits the serial server to this camera.** The
   PortManager serial server (port 4001) has no login and accepted connections
@@ -13,7 +13,7 @@
   an earlier version keep the open server until *Configure RS-485* is run
   again.
 
-### Fixed
+### Fixes in 1.11.6
 
 - **Several Modbus RTU rules on one RS-485 bus.** When two or more Modbus
   Read rules used the same Serial Gateway, every request after the first in
@@ -23,7 +23,7 @@
   40 ms after each reply before it sends the next request on the same bus,
   for Serial Gateway and direct RTU connections.
 
-### Changed
+### Changes in 1.11.6
 
 - **Modbus error messages give the register range,** for example
   `registers 0-8` instead of `register 0`, so it is clear which read failed.
