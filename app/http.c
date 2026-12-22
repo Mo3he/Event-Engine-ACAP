@@ -21,6 +21,7 @@ struct HttpRequest {
     char*  path;
     char*  query;
     char*  content_type;
+    gboolean from_browser; /* has an Origin header */
     char*  body;
     size_t body_length;
 };
@@ -331,6 +332,8 @@ static int read_request(Reader* r, GOutputStream* out, HttpRequest* request) {
         } else if ((value = header_value(line, "Content-Type"))) {
             g_free(request->content_type);
             request->content_type = g_strdup(value);
+        } else if (header_value(line, "Origin")) {
+            request->from_browser = TRUE;
         } else if ((value = header_value(line, "Transfer-Encoding"))) {
             chunked = g_ascii_strcasecmp(value, "chunked") == 0;
         } else if ((value = header_value(line, "Expect"))) {
@@ -381,6 +384,15 @@ static Http_Handler route(const char* path) {
     return NULL;
 }
 
+/* A form on another website can POST here with the login of an admin's
+ * browser. Browsers then send Origin, and a form can't send JSON (a script on
+ * another website can't either: the camera refuses the preflight). The app's
+ * pages always send JSON, and scripts and other cameras send no Origin. */
+static gboolean from_other_website(const HttpRequest* request) {
+    return request->from_browser && strcmp(request->method, "POST") == 0 &&
+           (!request->content_type || g_ascii_strncasecmp(request->content_type, "application/json", 16) != 0);
+}
+
 static gboolean on_incoming(GSocketService* service, GSocketConnection* connection, GObject* source,
                             gpointer user_data) {
     (void)service;
@@ -398,6 +410,9 @@ static gboolean on_incoming(GSocketService* service, GSocketConnection* connecti
         Http_Respond_Error(&response, 413, "Request too large");
     } else if (error) {
         Http_Respond_Error(&response, 400, "Bad request");
+    } else if (from_other_website(&request)) {
+        syslog(LOG_WARNING, "HTTP: refused %s, a browser request without JSON", request.path);
+        Http_Respond_Error(&response, 403, "Browser requests must use application/json");
     } else {
         Http_Handler handler = route(request.path);
         if (handler) {

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Security:** another website could add or fire rules and change other data
+  through the browser of somebody who was logged in to the camera. Requests
+  from a browser must now be JSON, which other websites can't send. Scripts and
+  other cameras are not affected.
+
 ## v1.11.6 - Several Modbus RTU rules on one RS-485 bus; the serial server is limited to the camera
 
 ### Security in 1.11.6
