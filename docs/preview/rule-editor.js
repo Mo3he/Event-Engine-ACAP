@@ -23,6 +23,12 @@ function openRuleEditor(rule) {
   renderConditionList();
   renderActionList();
 
+  const formBody = document.getElementById('modal-body');
+  hideSavedSecrets(formBody);
+  if (window._secretObserver) window._secretObserver.disconnect();
+  window._secretObserver = new MutationObserver(() => hideSavedSecrets(formBody));
+  window._secretObserver.observe(formBody, { childList: true, subtree: true });
+
   setTimeout(() => {
     const body = document.getElementById('modal-body');
     if (body) body.addEventListener('input', _markRuleEditorDirty, { capture: true });
@@ -470,6 +476,11 @@ function triggerFields(t, rowIdx) {
         <label>Hold duration (s)</label>
         <input type="number" data-k="hold_secs" min="0" value="${escHtml(t.hold_secs || 0)}">
         <div class="form-hint">Fire only if state holds for this many seconds (0 = immediate)</div>
+      </div>
+      <div class="form-group" style="flex:0 0 140px;">
+        <label>Debounce (ms)</label>
+        <input type="number" data-k="debounce_ms" min="0" max="10000" value="${escHtml(t.debounce_ms ?? 300)}">
+        <div class="form-hint">Ignore contact bounce: input must be steady this long (0 = off)</div>
       </div>
     </div>`;
   if (type === 'counter_threshold') return `
@@ -1563,7 +1574,7 @@ function conditionFields(c, rowIdx) {
       || (c.remote_host && c.remote_host_toggle !== 'local');
 
     /* --- Resolve event catalog, topic control, and data keys for both local and remote --- */
-    let topicSection, dataKeys = [], dataTypes = {};
+    let topicSection, dataKeys = [], dataTypes = {}, sourceKeys = [];
     if (isRemote) {
       const host = (c.remote_host || '').trim();
       const cachedEvents = host ? remoteCapCache[`${host}:::vapix_events`] : null;
@@ -1588,6 +1599,7 @@ function conditionFields(c, rowIdx) {
         </div>`;
         const matchedEv = cachedEvents.find(ev => ev.topic && c.event_key && ev.topic === c.event_key);
         dataKeys = matchedEv && matchedEv.dataKeys ? matchedEv.dataKeys : [];
+        sourceKeys = matchedEv && matchedEv.sourceKeys ? matchedEv.sourceKeys : [];
         if (fullCatalog && matchedEv) {
           const catEv = fullCatalog.find(ev => {
             const p = vapixCatalogTopicPath(ev);
@@ -1620,6 +1632,7 @@ function conditionFields(c, rowIdx) {
       if (matchIdx >= 0) {
         dataKeys = vapixEventCatalog[matchIdx].dataKeys || [];
         dataTypes = vapixEventCatalog[matchIdx].dataTypes || {};
+        sourceKeys = vapixEventCatalog[matchIdx].sourceKeys || [];
       }
       topicSection = `
       ${catalogOpts ? `
@@ -1642,11 +1655,10 @@ function conditionFields(c, rowIdx) {
     }
 
     /* --- Data key dropdown (shared by both local/remote) --- */
+    const selKey = c.data_key || dataKeys.find(k => !sourceKeys.includes(k)) || dataKeys[0] || '';
     const dataKeyCtrl = dataKeys.length
-      ? `<select data-k="data_key" onchange="rerenderCondition(this)">${dataKeys.map(k => `<option value="${escHtml(k)}" ${c.data_key===k?'selected':''}>${escHtml(k)}</option>`).join('')}</select>`
+      ? `<select data-k="data_key" onchange="rerenderCondition(this)">${dataKeys.map(k => `<option value="${escHtml(k)}" ${selKey===k?'selected':''}>${escHtml(k)}</option>`).join('')}</select>`
       : `<input type="text" data-k="data_key" value="${escHtml(c.data_key || '')}" placeholder="active">`;
-
-    const selKey = c.data_key || (dataKeys[0] || '');
     const selType = dataTypes[selKey] || '';
 
     const boolKeys    = dataKeys.filter(k => dataTypes[k] === 'boolean');
@@ -1725,7 +1737,26 @@ function conditionFields(c, rowIdx) {
       </div>
     </div>`;
 
+    /* Events with a source (virtual input / I/O port number, channel, ...) have
+     * one state per source; without a filter the condition passes when any does. */
+    const srcKey = c.source_key || (sourceKeys.length === 1 ? sourceKeys[0] : '');
+    const sourceSection = (sourceKeys.length || c.source_key || c.source_value) ? `
+    <div class="form-row">
+      <div class="form-group">
+        <label>Source</label>
+        ${sourceKeys.length
+          ? `<select data-k="source_key">${[...new Set([...sourceKeys, ...(c.source_key ? [c.source_key] : [])])].map(k => `<option value="${escHtml(k)}" ${srcKey===k?'selected':''}>${escHtml(k)}</option>`).join('')}</select>`
+          : `<input type="text" data-k="source_key" value="${escHtml(srcKey)}" placeholder="port">`}
+      </div>
+      <div class="form-group">
+        <label>Source Value <span style="color:var(--text-muted);font-weight:400;">(optional)</span></label>
+        <input type="text" data-k="source_value" value="${escHtml(c.source_value || '')}" placeholder="any">
+        <div class="form-hint">For example port <b>17</b>. Leave empty to pass when any source matches.</div>
+      </div>
+    </div>` : '';
+
     return `${topicSection}
+    ${sourceSection}
     <div class="form-row">
       <div class="form-group">
         <label>Data Key</label>
@@ -1879,10 +1910,12 @@ function getTriggerTokens() {
   const tokens = ['{{trigger_json}}'];  /* always available — full trigger data as JSON */
   for (const t of triggerRows) {
     if (t.type === 'vapix_event') {
-      tokens.push('{{trigger.active}}');  /* present in most VAPIX events */
       const idx = findCatalogMatch(t);
       if (idx >= 0 && vapixEventCatalog[idx].dataKeys.length) {
         for (const k of vapixEventCatalog[idx].dataKeys) tokens.push(`{{trigger.${k}}}`);
+      } else {
+        /* Event's keys unknown: offer the common one (I/O ports use "state" instead) */
+        tokens.push('{{trigger.active}}');
       }
     } else if (t.type === 'mqtt_message') {
       tokens.push('{{trigger.topic}}', '{{trigger.payload}}');
@@ -2497,6 +2530,10 @@ function actionFields(a, rowIdx) {
         <input type="number" data-k="font_size" min="16" max="200" value="${escHtml(a.font_size || '')}" placeholder="Default">
       </div>
       <div class="form-group" style="flex:0 0 130px;">
+        <label title="1 to 16. The overlay shows #D&lt;n&gt; and only its text is sent on each update, so it does not flash at fast updates.">Dynamic text slot</label>
+        <input type="number" data-k="dynamic_index" min="1" max="16" value="${escHtml(a.dynamic_index || '')}" placeholder="Off">
+      </div>
+      <div class="form-group" style="flex:0 0 130px;">
         <label>Background</label>
         <select data-k="bg_color">${overlayColorOptions(a.bg_color)}</select>
       </div>
@@ -2684,11 +2721,6 @@ function actionFields(a, rowIdx) {
         <label>Loop count</label>
         <input type="number" data-k="loop_count" min="0" value="${loopCount}" onchange="rerenderAction(this)">
         <div class="form-hint">0 = loop until trigger clears</div>
-      </div>
-      <div class="form-group" style="flex:0 0 120px;">
-        <label>Channel</label>
-        <input type="number" data-k="channel" min="1" value="${escHtml(a.channel || '')}" placeholder="default">
-        <div class="form-hint">Leave empty for default</div>
       </div>
     </div>
     ${isLooping ? `
@@ -3412,9 +3444,10 @@ function actionFields(a, rowIdx) {
     } else if (privacyMasks === null) {
       maskControl = `<input type="text" data-k="mask_id" value="${escHtml(a.mask_id || '')}" placeholder="Loading masks…" disabled>`;
     } else if (!privacyMasks.length) {
-      maskControl = `<input type="text" data-k="mask_id" value="${escHtml(a.mask_id || '')}" placeholder="e.g. Mask 1">`;
+      maskControl = `<input type="text" data-k="mask_id" value="${escHtml(a.mask_id || '')}" placeholder="e.g. Mask 1, or * for all">`;
     } else {
       let opts = `<option value="">— select mask —</option>`;
+      opts += `<option value="*" ${a.mask_id === '*' ? 'selected' : ''}>All masks</option>`;
       for (const m of privacyMasks) {
         const sel = a.mask_id === m.name ? 'selected' : '';
         opts += `<option value="${escHtml(m.name)}" ${sel}>${escHtml(m.name)}</option>`;
@@ -3450,8 +3483,8 @@ function actionFields(a, rowIdx) {
       </div>
       <div class="form-group" style="flex:0 0 100px;">
         <label>Device ID</label>
-        <input type="number" data-k="id" value="${escHtml(a.id || 1)}" min="1">
-        <div class="form-hint">Use <b>getServiceInfo</b> to find IDs.</div>
+        <input type="number" data-k="id" value="${escHtml(a.id ?? 0)}" min="0">
+        <div class="form-hint">Usually 0 = wiper, 1 = speed dry (<b>getServiceInfo</b> lists them).</div>
       </div>
       <div class="form-group" style="flex:0 0 130px;">
         <label>Duration (s, optional)</label>
@@ -3880,7 +3913,7 @@ async function testActionRow(i) {
   if (!el) return;
   const data = { type: actionRows[i].type };
   el.querySelectorAll('[data-k]').forEach(inp => {
-    data[inp.dataset.k] = inp.type === 'checkbox' ? inp.checked : inp.value;
+    data[inp.dataset.k] = fieldValue(inp);
   });
   const normalized = normalizeAction(data);
   if (normalized.type === 'modbus_write') {
@@ -3891,7 +3924,9 @@ async function testActionRow(i) {
   const origText = btn ? btn.textContent : '';
   if (btn) { btn.textContent = '…'; btn.disabled = true; }
   try {
-    const resp = await API.testAction(normalized.type, normalized);
+    /* Saved secrets are filled in on the camera from this rule's action. */
+    const ruleId = editingRule && (editingRule.id || editingRule._secrets_from);
+    const resp = await API.testAction(normalized.type, normalized, ruleId ? { rule_id: ruleId, index: i } : null);
     const result = await resp.json().catch(() => ({}));
     if (resp.ok && result.success !== false) {
       toast(`Action ${i + 1} test: OK${result.message ? ' — ' + result.message : ''}`, 'success');
@@ -3914,9 +3949,25 @@ function collectRows(rows, prefix) {
     /* Editor-only state (e.g. _adding, _dataTypes) has no input; keep it */
     for (const k of Object.keys(_)) if (k.startsWith('_')) data[k] = _[k];
     el.querySelectorAll('[data-k]').forEach(inp => {
-      data[inp.dataset.k] = inp.type === 'checkbox' ? inp.checked : inp.value;
+      data[inp.dataset.k] = fieldValue(inp);
     });
     return data;
+  });
+}
+
+/* Secrets come from the camera as SECRET_MASK and are shown as empty fields;
+ * left empty they are sent back as the placeholder, which keeps the saved value. */
+const SECRET_MASK = '__REDACTED__';
+function fieldValue(inp) {
+  if (inp.type === 'checkbox') return inp.checked;
+  return inp.dataset.secret === 'saved' && inp.value === '' ? SECRET_MASK : inp.value;
+}
+function hideSavedSecrets(root) {
+  root.querySelectorAll('input[data-k], textarea[data-k]').forEach(inp => {
+    if (inp.value !== SECRET_MASK) return;
+    inp.value = '';
+    inp.dataset.secret = 'saved';
+    inp.placeholder = 'Saved on the camera (leave empty to keep)';
   });
 }
 
@@ -3949,6 +4000,8 @@ function normalizeTrigger(t) {
       out.edge = t.edge || 'rising';
       const hold = parseInt(t.hold_secs) || 0;
       if (hold > 0) out.hold_secs = hold;
+      const deb = parseInt(t.debounce_ms);
+      out.debounce_ms = Number.isNaN(deb) ? 300 : Math.min(Math.max(deb, 0), 10000);
     }
   } else if (t.type === 'http_webhook') {
     out.token = t.token || '';
@@ -4053,6 +4106,8 @@ function normalizeCondition(c) {
   } else if (c.type === 'vapix_event_state') {
     out.event_key = c.event_key || '';
     out.data_key  = c.data_key || '';
+    const srcVal = String(c.source_value ?? '').trim();
+    if (c.source_key && srcVal) { out.source_key = c.source_key; out.source_value = srcVal; }
     const mode = c.match_mode || 'exact';
     if (mode === 'boolean') {
       out.op = 'boolean';
@@ -4081,7 +4136,7 @@ function normalizeAction(a) {
                  'preset','port','state','clip_name','message','level','event_id','profile',
                  'seconds','name','value','delta','rule_id','cron','interval_seconds',
                  'schedule_type','time','counter_name','op','token','edge',
-                 'topic','payload','qos','position','text_color','font_size','bg_color','outline_color',
+                 'topic','payload','qos','position','text_color','font_size','bg_color','outline_color','dynamic_index',
                  'tour_id','parameter','mask_id','light_id','package','id','mode',
                  'webhook_url','title','theme_color','version','database','org','bucket',
                  'measurement','tags','fields','bot_token','chat_id','parse_mode',
@@ -4171,17 +4226,21 @@ function normalizeAction(a) {
     out.while_active = a.while_active === true;
   if (a.type === 'overlay_text' || a.type === 'overlay_image') {
     if (a.type === 'overlay_image') {
-      ['text_color', 'text', 'font_size', 'bg_color', 'outline_color'].forEach(k => delete out[k]);
+      ['text_color', 'text', 'font_size', 'bg_color', 'outline_color', 'dynamic_index'].forEach(k => delete out[k]);
       if (a.image) out.image = String(a.image).trim();
     }
     if (out.operation === 'clear') {
       ['text', 'image', 'duration', 'position', 'text_color', 'pos_x', 'pos_y',
-       'font_size', 'bg_color', 'outline_color'].forEach(k => delete out[k]);
+       'font_size', 'bg_color', 'outline_color', 'dynamic_index'].forEach(k => delete out[k]);
     } else {
       delete out.operation;
       if (out.font_size !== undefined) {
         const fs = parseInt(out.font_size);
         if (fs > 0) out.font_size = fs; else delete out.font_size;
+      }
+      if (out.dynamic_index !== undefined) {
+        const di = parseInt(out.dynamic_index);
+        if (di >= 1 && di <= 16) out.dynamic_index = di; else delete out.dynamic_index;
       }
       if (!(parseInt(a.duration) > 0)) out.while_active = a.while_active === true;
       if (out.position === 'custom') {
@@ -4239,7 +4298,7 @@ function normalizeAction(a) {
   if (a.type === 'snapshot_upload' || a.type === 'guard_tour' || a.type === 'ir_cut_filter' || a.type === 'privacy_mask')
     if (out.channel !== undefined) out.channel = parseInt(out.channel) || 1;
   if (a.type === 'wiper')
-    if (out.id !== undefined) out.id = parseInt(out.id) || 1;
+    if (out.id !== undefined) { const id = parseInt(out.id); out.id = Number.isNaN(id) ? 0 : id; }
   if (a.type === 'aoa_get_counts') {
     out.scenario_id = parseInt(a.scenario_id) || 1;
     out.reset_after = a.reset_after === true;
@@ -4354,6 +4413,7 @@ async function saveRule() {
     max_exec_period:  document.getElementById('f-maxex-period').value       || '',
     trigger_window:   triggerLogic === 'AND' ? (parseInt(document.getElementById('f-trigger-window').value) || 0) : 0,
   };
+  if (editingRule && !editingRule.id && editingRule._secrets_from) rule._secrets_from = editingRule._secrets_from;
 
   try {
     if (editingRule && editingRule.id) {

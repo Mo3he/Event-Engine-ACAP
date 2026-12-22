@@ -76,7 +76,7 @@ header {
   grid-column: 1 / -1;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
-  padding: 0 20px;
+  padding: 0 20px 0 11px;
   display: flex;
   align-items: center;
   gap: 14px;
@@ -109,6 +109,7 @@ header .subtitle {
   position: sticky;
   top: var(--header-h);
   height: calc(100vh - var(--header-h));
+  overflow: hidden auto;
 }
 .tabs-spacer { flex: 1; }
 
@@ -120,7 +121,9 @@ header .subtitle {
   border: none;
   border-left: 3px solid transparent;
   color: var(--text);
-  padding: 10px 20px;
+  flex: none;
+  overflow: hidden;
+  padding: 10px 15px;
   cursor: pointer;
   font-size: 13.5px;
   font-weight: 500;
@@ -146,6 +149,21 @@ header .subtitle {
   background: color-mix(in srgb, var(--signal) 10%, var(--surface));
 }
 .tab-btn.active::before { opacity: 1; }
+/* Only the icons (menu.js); the names stay there for screen readers, out of sight. */
+#menu-toggle { flex: none; width: 34px; height: 34px; padding: 7px; border: 1px solid transparent; border-radius: var(--radius); color: var(--text); background: none; cursor: pointer; }
+#menu-toggle::before {
+  content: "";
+  display: block;
+  width: 18px;
+  height: 18px;
+  background: linear-gradient(currentColor 0 0) 0 3px / 100% 2px, linear-gradient(currentColor 0 0) 0 8px / 100% 2px, linear-gradient(currentColor 0 0) 0 13px / 100% 2px;
+  background-repeat: no-repeat;
+}
+#menu-toggle:hover { background: var(--surface2); }
+@media (min-width: 861px) {
+  [data-menu="icons"] #app { grid-template-columns: 54px minmax(0, 1fr); }
+  [data-menu="icons"] .tab-btn { gap: 24px; }
+}
 a.tab-btn { font-size: 12.5px; color: var(--text-muted); padding-top: 8px; padding-bottom: 8px; }
 
 .tab-btn[data-tab="rules"]     { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 5h3v3H4zM10 5.5h10v2H10zM4 10.5h3v3H4zM10 11h10v2H10zM4 16h3v3H4zM10 16.5h10v2H10z'/%3E%3C/svg%3E"); }
@@ -267,7 +285,13 @@ a.tab-btn[href^="help"]        { --ico: url("data:image/svg+xml,%3Csvg xmlns='ht
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 20px;
+  /* Stays under the app header while a long rule list scrolls */
+  position: sticky;
+  top: var(--sticky-top, var(--header-h));
+  z-index: 50;
+  background: var(--bg);
+  padding: 12px 0;
+  margin: -12px 0 8px;
 }
 .rule-list-header h2, .event-log-header h2 { font-size: 20px !important; font-weight: 600; letter-spacing: -.01em; }
 
@@ -724,41 +748,42 @@ a.tab-btn[href^="help"]        { --ico: url("data:image/svg+xml,%3Csvg xmlns='ht
   border-color: transparent;
 }
 
-/* ===== Update Banner ===== */
-#update-banner {
+/* ===== Notice of a newer version (update.js) ===== */
+#update-notice {
   position: fixed;
   top: 12px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 200;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
+  gap: 8px 14px;
+  width: max-content;
+  max-width: calc(100vw - 24px);
   padding: 10px 20px;
   background: var(--surface);
-  border: 1px solid var(--accent);
-  border-radius: 10px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--signal);
+  border-radius: var(--radius);
   box-shadow: var(--shadow);
   font-size: 13px;
-  color: var(--text);
-  white-space: nowrap;
-  animation: slideDown .3s ease;
 }
-#update-banner .update-banner-actions {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-shrink: 0;
+#update-notice a { color: var(--signal); }
+#update-notice button {
+  padding: 5px 12px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
 }
 @keyframes bulkBarIn {
   from { opacity: 0; transform: translateY(-8px); }
   to   { opacity: 1; transform: translateY(0); }
 }
-@keyframes slideDown {
-  from { opacity: 0; transform: translateX(-50%) translateY(-16px); }
-  to   { opacity: 1; transform: translateX(-50%) translateY(0); }
-}
-
 /* ===== Toast ===== */
 .toast-container {
   position: fixed;
@@ -832,6 +857,8 @@ button:focus-visible, .btn:focus-visible, .tab-btn:focus-visible {
 /* Narrow screens: sidebar becomes a scrollable tab strip under the header */
 @media (max-width: 860px) {
   #app { grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--header-h) auto 1fr; }
+  #menu-toggle { display: none; }
+  header { padding-left: 20px; }
   .tabs {
     grid-row: 2;
     flex-direction: row;
@@ -845,6 +872,8 @@ button:focus-visible, .btn:focus-visible, .tab-btn:focus-visible {
   .tab-btn { border-left: 0; border-bottom: 3px solid transparent; padding: 10px 12px; }
   .tab-btn.active { border-bottom-color: var(--signal); }
   .tab-content { grid-column: 1; grid-row: 3; padding: 20px 16px; }
+  /* Sticky rule-list header sits below the horizontal tab strip */
+  .rule-list-header { --sticky-top: calc(var(--header-h) + 44px); }
 }
 
 @media (max-width: 640px) {
@@ -853,6 +882,8 @@ button:focus-visible, .btn:focus-visible, .tab-btn:focus-visible {
   header h1 { font-size: 14px; }
   #tab-rules .rule-list-header { flex-wrap: wrap; gap: 8px; }
   #tab-rules .rule-list-header > div { flex-wrap: wrap; }
+  /* Wrapped onto several lines it would cover too much of a phone screen */
+  #tab-rules .rule-list-header { position: static; }
 
   /* Modal full-screen on mobile */
   .modal-overlay {

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Event Engine</title>
-  <link rel="stylesheet" href="style.css?v=1.10.5">
+  <link rel="stylesheet" href="style.css?v=1.11.6">
   <link rel="icon" type="image/svg+xml" id="favicon" href="event_engine_icon_light.svg">
   <script>(function(){
     var stored=localStorage.getItem('theme');
@@ -15,6 +15,7 @@
       if(el) el.href = t==='light' ? 'event_engine_icon_dark.svg' : 'event_engine_icon_light.svg';
     });
   })();</script>
+  <script src="menu.js?v=1.11.6"></script>
   <script>
     window.__appBooted = false;
     window.__scriptLoadError = function(name) {
@@ -34,6 +35,7 @@
       }, 1500);
     });
   </script>
+<style>#check-update { display: none; } /* not in the demo */</style>
 </head>
 <body>
 <div id="app">
@@ -55,7 +57,7 @@
     <button class="tab-btn" data-tab="variables">Variables</button>
     <button class="tab-btn" data-tab="settings">Settings</button>
     <span class="tabs-spacer"></span>
-    <a class="tab-btn" href="#offline-api-docs" data-preview-disabled title="API docs are not bundled in the offline preview">API Docs</a>
+    <a class="tab-btn" href="swagger.html" data-preview-disabled title="API docs are not bundled in the offline preview">API Docs</a>
     <a class="tab-btn" href="help.html" target="_blank">Help</a>
   </nav>
 
@@ -570,7 +572,7 @@
         </div>
         <div class="section-body">
         <p style="font-size:13px;color:var(--text-muted);margin-bottom:14px;">
-          Configure this device's serial port for RS-485 and expose it via PortManager so Event Engine can communicate with Modbus RTU devices.
+          Configure this device's serial port for RS-485 and expose it via PortManager so Event Engine can communicate with Modbus RTU devices. Only apps on this camera can connect to the serial server (127.0.0.1).
         </p>
         <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:14px;">
           <div class="form-group" style="flex:0 0 140px;">
@@ -617,6 +619,8 @@
         </div>
       </div>
 
+      <div class="form-hint" style="text-align:center;margin:24px 0 8px;">Source code and licenses: <a href="https://github.com/Mo3he/Event-Engine-ACAP" target="_blank" rel="noopener" style="color:inherit;">github.com/Mo3he/Event-Engine-ACAP</a></div>
+
     </div>
   </div>
 
@@ -642,11 +646,10 @@
 <div class="toast-container" id="toast-container"></div>
 
 <script src="mock.js"></script>
-<script src="api.js?v=1.10.5" onerror="__scriptLoadError('api.js')"></script>
-<script src="app.js?v=1.10.5" onerror="__scriptLoadError('app.js')"></script>
-<script src="update-checker.js?v=1.10.5" onerror="__scriptLoadError('update-checker.js')"></script>
-<script src="device-capabilities.js?v=1.10.5" onerror="__scriptLoadError('device-capabilities.js')"></script>
-<script src="settings.js?v=1.10.5" onerror="__scriptLoadError('settings.js')"></script>
-<script src="rule-editor.js?v=1.10.5" onerror="__scriptLoadError('rule-editor.js')"></script>
+<script src="api.js?v=1.11.6" onerror="__scriptLoadError('api.js')"></script>
+<script src="app.js?v=1.11.6" onerror="__scriptLoadError('app.js')"></script>
+<script src="device-capabilities.js?v=1.11.6" onerror="__scriptLoadError('device-capabilities.js')"></script>
+<script src="ui-settings.js?v=1.11.6" onerror="__scriptLoadError('ui-settings.js')"></script>
+<script src="rule-editor.js?v=1.11.6" onerror="__scriptLoadError('rule-editor.js')"></script>
 </body>
 </html>
