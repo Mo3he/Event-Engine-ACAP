@@ -385,7 +385,7 @@ a.tab-btn[href^="help"]        { --ico: url("data:image/svg+xml,%3Csvg xmlns='ht
 .toggle input:checked + .toggle-slider::before { transform: translateX(14px); background: #fff; }
 
 /* Last fired */
-.rule-fired-time { font-size: 11px; color: var(--text-dim); flex-shrink: 0; }
+.rule-fired-time { font-size: 11px; color: var(--text-muted); flex-shrink: 0; }
 
 /* ===== Event Log ===== */
 #tab-log .event-log-header { flex-wrap: wrap; gap: 8px; }
