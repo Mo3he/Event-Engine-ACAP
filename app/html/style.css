@@ -18,7 +18,7 @@
   --on-btn: #ffffff;
   --accent-danger: #c62828;
   --accent-success: #2e7d32;
-  --accent-warning: #b26a00;
+  --accent-warning: #8f5500;
   --mark-trigger: #2f6fb3;
   --mark-cond: #e07a1f;
   --mark-action: #3c8c4a;
@@ -385,7 +385,7 @@ a.tab-btn[href^="help"]        { --ico: url("data:image/svg+xml,%3Csvg xmlns='ht
 .toggle input:checked + .toggle-slider::before { transform: translateX(14px); background: #fff; }
 
 /* Last fired */
-.rule-fired-time { font-size: 11px; color: var(--text-dim); flex-shrink: 0; }
+.rule-fired-time { font-size: 11px; color: var(--text-muted); flex-shrink: 0; }
 
 /* ===== Event Log ===== */
 #tab-log .event-log-header { flex-wrap: wrap; gap: 8px; }

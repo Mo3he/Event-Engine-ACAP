@@ -12,6 +12,9 @@
 - Update check: it compares versions like 1.2.3-1 and 1.2.3-2 correctly and asks
   GitHub at most once a day.
 - The menu can be reduced to its icons, with the button at the left of the header.
+- *Check for updates* says so when the camera does not tell which version is installed.
+- Help page: no longer wider than a phone. The rule search and tag filter have names
+  for screen readers, and the time under a rule is easier to read.
 
 ## v1.11.6 - Several Modbus RTU rules on one RS-485 bus; the serial server is limited to the camera
 
