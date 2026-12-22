@@ -6,6 +6,9 @@
   through the browser of somebody who was logged in to the camera. Requests
   from a browser must now be JSON, which other websites can't send. Scripts and
   other cameras are not affected.
+  The camera's own API can still be misused this way, which Axis
+  [can't change](https://www.axis.com/files/faq/Advisory_Cross-Site_Request_Forgery.pdf):
+  don't open other websites while logged in as an administrator.
 
 ## v1.11.6 - Several Modbus RTU rules on one RS-485 bus; the serial server is limited to the camera
 
