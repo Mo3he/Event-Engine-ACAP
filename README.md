@@ -110,6 +110,10 @@ camera's web interface:
 2. Click **Add app** and upload the `.eap` for your camera's architecture.
 3. Start the app.
 
+The settings page tells when there is a newer version. For that, the browser that
+shows the page (not the camera) asks GitHub for the newest release, at most once a day
+and when you press *Check for updates*.
+
 ## Configuration
 
 The web UI is accessible at

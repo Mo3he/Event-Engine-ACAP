@@ -1786,9 +1786,6 @@ function loadSecondaryData() {
     loadAcapEvents();
     loadTlsProfiles();
 
-    API.getStatus().then(s => {
-      if (s && s.engine_version) checkForUpdate(s.engine_version);
-    }).catch(() => {});
     Promise.all([
       loadPtzPresets(),
       loadAudioClips(),
