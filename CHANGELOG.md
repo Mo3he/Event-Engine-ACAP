@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v1.11.7 - Other websites can't change rules through your browser; the menu reduces to icons
+
+### Security in 1.11.7
 
 - **Security:** another website could add or fire rules and change other data
   through the browser of somebody who was logged in to the camera. Requests
@@ -9,6 +11,9 @@
   The camera's own API can still be misused this way, which Axis
   [can't change](https://www.axis.com/files/faq/Advisory_Cross-Site_Request_Forgery.pdf):
   don't open other websites while logged in as an administrator.
+
+### Changes in 1.11.7
+
 - Update check: it compares versions like 1.2.3-1 and 1.2.3-2 correctly and asks
   GitHub at most once a day.
 - The menu can be reduced to its icons, with the button at the left of the header.
